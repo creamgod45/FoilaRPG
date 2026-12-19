@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Database implements AutoCloseable {
 
     /** 目前的資料表版本。新增結構時遞增，並在 {@link #migrate} 加入對應步驟。 */
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     /** 工作（使用連線）的函式介面，允許拋出 SQLException。 */
     @FunctionalInterface
@@ -136,6 +136,10 @@ public final class Database implements AutoCloseable {
                 for (String col : new String[]{"attr_str", "attr_vit", "attr_agi", "attr_dex", "attr_int", "attr_luk"}) {
                     st.execute("ALTER TABLE foila_player ADD COLUMN IF NOT EXISTS " + col + " INT NOT NULL DEFAULT 0");
                 }
+            }
+            if (version == 3) {
+                // 資料版本：upsert 只套用比資料庫中更新的快照，防止舊快照晚到造成回檔
+                st.execute("ALTER TABLE foila_player ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 0");
             }
             try (var ps = connection.prepareStatement("INSERT INTO foila_schema_version (version) VALUES (?)")) {
                 ps.setInt(1, version);

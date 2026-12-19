@@ -27,7 +27,7 @@ public final class PlayerListener implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player p = event.getPlayer();
         profiles.load(p.getUniqueId(), p.getName())
-                .thenAccept(profile -> profiles.applyAttributes(p))
+                .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
                 .exceptionally(ex -> {
                     log.log(Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
                     return null;

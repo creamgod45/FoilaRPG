@@ -15,8 +15,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-/** 玩家資料的讀寫。SQL 只在 {@link Database} 的專用執行緒上執行。 */
-public final class ProfileRepository {
+/**
+ * 玩家資料的讀寫。SQL 只在 {@link Database} 的專用執行緒上執行。
+ *
+ * <p>存檔以 revision 保護：只有快照的 revision 大於資料庫中的值才會更新，
+ * 舊快照晚到時整筆略過（技能表也不動）。同一玩家的讀寫順序由呼叫端以
+ * {@link KeyedSequencer} 保證。
+ */
+public final class ProfileRepository implements ProfileStore {
 
     /** 基礎屬性對應的欄位名（attr_ 前綴，避開保留字）。 */
     private static final Map<PrimaryAttribute, String> COLUMN = new EnumMap<>(PrimaryAttribute.class);
@@ -34,16 +40,15 @@ public final class ProfileRepository {
     }
 
     /** 讀取玩家；資料不存在時回傳新的初始狀態（首次存檔時才建立列）。 */
+    @Override
     public CompletableFuture<PlayerProfile.Snapshot> load(UUID uuid, String name) {
         return db.run(conn -> loadBlocking(conn, uuid, name));
     }
 
-    /** 以 upsert 寫入玩家與其技能（同一交易）。 */
-    public CompletableFuture<Void> save(PlayerProfile.Snapshot s) {
-        return db.run(conn -> {
-            saveBlocking(conn, s);
-            return null;
-        });
+    /** 以 upsert 寫入玩家與其技能（同一交易）；revision 不比資料庫新時略過並回傳 false。 */
+    @Override
+    public CompletableFuture<Boolean> save(PlayerProfile.Snapshot s) {
+        return db.run(conn -> saveBlocking(conn, s));
     }
 
     private static PlayerProfile.Snapshot loadBlocking(Connection conn, UUID uuid, String name) throws SQLException {
@@ -52,10 +57,11 @@ public final class ProfileRepository {
         long xp = 0;
         int skillPoints = 0;
         int attributePoints = 0;
+        long revision = 0;
         Map<PrimaryAttribute, Integer> allocated = new EnumMap<>(PrimaryAttribute.class);
         boolean found = false;
 
-        String sql = "SELECT name, class_id, level, xp, skill_points, attribute_points, "
+        String sql = "SELECT name, class_id, level, xp, skill_points, attribute_points, revision, "
                 + String.join(", ", COLUMN.values()) + " FROM foila_player WHERE uuid = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setObject(1, uuid);
@@ -68,6 +74,7 @@ public final class ProfileRepository {
                     xp = rs.getLong("xp");
                     skillPoints = rs.getInt("skill_points");
                     attributePoints = rs.getInt("attribute_points");
+                    revision = rs.getLong("revision");
                     for (PrimaryAttribute a : PrimaryAttribute.values()) {
                         allocated.put(a, rs.getInt(COLUMN.get(a)));
                     }
@@ -87,10 +94,10 @@ public final class ProfileRepository {
             }
         }
         return new PlayerProfile.Snapshot(uuid, name, classId, level, xp, skillPoints,
-                attributePoints, allocated, unlocked);
+                attributePoints, allocated, unlocked, revision);
     }
 
-    private static void saveBlocking(Connection conn, PlayerProfile.Snapshot s) throws SQLException {
+    static boolean saveBlocking(Connection conn, PlayerProfile.Snapshot s) throws SQLException {
         boolean oldAutoCommit = conn.getAutoCommit();
         conn.setAutoCommit(false);
         try {
@@ -98,10 +105,13 @@ public final class ProfileRepository {
             String placeholders = String.join(", ", java.util.Collections.nCopies(COLUMN.size(), "?"));
             String updates = String.join(", ", COLUMN.values().stream().map(c -> c + " = EXCLUDED." + c).toList());
             String sql = "INSERT INTO foila_player (uuid, name, class_id, level, xp, skill_points, attribute_points, "
-                    + cols + ", updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, " + placeholders + ", ?)"
+                    + cols + ", revision, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, " + placeholders + ", ?, ?)"
                     + " ON CONFLICT (uuid) DO UPDATE SET name = EXCLUDED.name, class_id = EXCLUDED.class_id,"
                     + " level = EXCLUDED.level, xp = EXCLUDED.xp, skill_points = EXCLUDED.skill_points,"
-                    + " attribute_points = EXCLUDED.attribute_points, " + updates + ", updated_at = EXCLUDED.updated_at";
+                    + " attribute_points = EXCLUDED.attribute_points, " + updates + ", revision = EXCLUDED.revision,"
+                    + " updated_at = EXCLUDED.updated_at"
+                    + " WHERE foila_player.revision < EXCLUDED.revision";
+            int changed;
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 int i = 1;
                 ps.setObject(i++, s.uuid());
@@ -114,8 +124,14 @@ public final class ProfileRepository {
                 for (PrimaryAttribute a : PrimaryAttribute.values()) {
                     ps.setInt(i++, s.allocated().getOrDefault(a, 0));
                 }
+                ps.setLong(i++, s.revision());
                 ps.setTimestamp(i, new Timestamp(System.currentTimeMillis()));
-                ps.executeUpdate();
+                changed = ps.executeUpdate();
+            }
+            if (changed == 0) {
+                // 資料庫中已有相同或更新的版本：不覆寫，技能表也不動
+                conn.commit();
+                return false;
             }
             try (PreparedStatement del = conn.prepareStatement("DELETE FROM foila_player_skill WHERE uuid = ?")) {
                 del.setObject(1, s.uuid());
@@ -133,6 +149,7 @@ public final class ProfileRepository {
                 }
             }
             conn.commit();
+            return true;
         } catch (SQLException ex) {
             conn.rollback();
             throw ex;

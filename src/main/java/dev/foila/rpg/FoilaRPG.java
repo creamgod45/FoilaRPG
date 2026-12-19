@@ -56,7 +56,7 @@ public final class FoilaRPG extends JavaPlugin {
             database.open();
 
             AttributeApplier applier = new AttributeApplier(this);
-            profiles = new ProfileService(this, new ProfileRepository(database), settings, classes, skills, applier);
+            profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
             boss = new BossService(this, settings.boss(), profiles, applier);
 
             getServer().getPluginManager().registerEvents(new PlayerListener(profiles, getLogger()), this);
@@ -71,7 +71,12 @@ public final class FoilaRPG extends JavaPlugin {
 
             // 重新載入（/reload）時，線上玩家需要立即載入資料
             for (Player p : Bukkit.getOnlinePlayers()) {
-                profiles.load(p.getUniqueId(), p.getName()).thenRun(() -> profiles.applyAttributes(p));
+                profiles.load(p.getUniqueId(), p.getName())
+                        .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
+                        .exceptionally(ex -> {
+                            getLogger().log(java.util.logging.Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
+                            return null;
+                        });
             }
             getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
         } catch (Exception ex) {
@@ -85,9 +90,11 @@ public final class FoilaRPG extends JavaPlugin {
         if (profiles != null) {
             Bukkit.getGlobalRegionScheduler().cancelTasks(this);
             try {
-                profiles.saveAll().get(20, TimeUnit.SECONDS);
+                // 先為線上玩家排入存檔，再等待所有排隊中的讀寫（含已離線玩家尚未寫完的存檔）
+                profiles.saveAll();
+                profiles.flush().get(20, TimeUnit.SECONDS);
             } catch (Exception ex) {
-                getLogger().severe("關閉時存檔失敗：" + ex.getMessage());
+                getLogger().log(java.util.logging.Level.SEVERE, "關閉時存檔失敗（仍在排隊的玩家數：" + profiles.pendingIo() + "）", ex);
             }
         }
         if (boss != null) {
