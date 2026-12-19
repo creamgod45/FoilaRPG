@@ -1,0 +1,75 @@
+package dev.foila.rpg.config;
+
+import dev.foila.rpg.core.DerivedStat;
+import dev.foila.rpg.core.RpgClass;
+import dev.foila.rpg.core.SkillTree;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** 驗證 jar 內建的預設設定可以通過驗證，且資料庫連線池的預設值有效。 */
+class ConfigDefaultsTest {
+
+    private static YamlConfiguration resource(String name) throws Exception {
+        try (var in = ConfigDefaultsTest.class.getClassLoader().getResourceAsStream(name)) {
+            Assertions.assertNotNull(in, "找不到資源 " + name);
+            return YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void defaultConfigLoadsAndPoolDefaultsAreSane() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        Settings.DbSettings db = s.db();
+        Assertions.assertEquals(8, db.maxPoolSize());
+        Assertions.assertEquals(2, db.minIdle());
+        Assertions.assertEquals(5000L, db.connectionTimeoutMs());
+        Assertions.assertEquals(4, db.workerThreads());
+        Assertions.assertEquals(60, s.levelCap());
+        Assertions.assertEquals(Settings.CONFIG_VERSION,
+                resource("config.yml").getInt("config-version"));
+    }
+
+    @Test
+    void everyDerivedStatHasAFormulaAndTwoClassesLoad() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        for (DerivedStat d : DerivedStat.values()) {
+            Assertions.assertNotNull(s.formulas().get(d), "缺少公式 " + d);
+        }
+        RpgClass.Registry reg = new RpgClass.Registry(s.classes());
+        Assertions.assertEquals(Set.of("warrior", "ranger"),
+                reg.all().stream().map(RpgClass::id).collect(Collectors.toSet()));
+    }
+
+    @Test
+    void defaultSkillTreeValidatesAgainstDefaultClasses() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        SkillTree tree = Settings.loadSkills(resource("skills.yml"), Set.of("warrior", "ranger"));
+        Assertions.assertEquals(6, tree.all().size());
+        Assertions.assertNotNull(s);
+    }
+
+    @Test
+    void missingPasswordIsRejected() throws Exception {
+        var ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(resource("config.yml"), Map.of()));
+        Assertions.assertTrue(ex.getMessage().contains("資料庫密碼未設定"), ex.getMessage());
+    }
+
+    @Test
+    void badPoolSettingsAreRejected() throws Exception {
+        YamlConfiguration cfg = resource("config.yml");
+        cfg.set("database.pool.maximum-pool-size", 0);
+        cfg.set("database.pool.minimum-idle", 9);
+        var ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
+        Assertions.assertTrue(ex.getMessage().contains("maximum-pool-size"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("minimum-idle"), ex.getMessage());
+    }
+}

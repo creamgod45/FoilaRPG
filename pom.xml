@@ -17,6 +17,7 @@
         <folia.api.version>26.3.build.31-stable</folia.api.version>
         <postgresql.version>42.7.13</postgresql.version>
         <junit.version>5.10.1</junit.version>
+        <hikari.version>5.1.0</hikari.version>
     </properties>
 
     <repositories>
@@ -39,6 +40,13 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <version>${postgresql.version}</version>
+        </dependency>
+
+        <!-- 連線池（打包進插件） -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <version>${hikari.version}</version>
         </dependency>
 
         <dependency>
@@ -79,6 +87,7 @@
                             <artifactSet>
                                 <includes>
                                     <include>org.postgresql:postgresql</include>
+                                    <include>com.zaxxer:HikariCP</include>
                                 </includes>
                             </artifactSet>
                         </configuration>

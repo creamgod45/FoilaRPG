@@ -35,24 +35,14 @@ public final class ProfileRepository {
 
     /** 讀取玩家；資料不存在時回傳新的初始狀態（首次存檔時才建立列）。 */
     public CompletableFuture<PlayerProfile.Snapshot> load(UUID uuid, String name) {
-        return db.run(conn -> {
-            try {
-                return loadBlocking(conn, uuid, name);
-            } catch (SQLException ex) {
-                throw new IllegalStateException("讀取玩家資料失敗：" + uuid, ex);
-            }
-        });
+        return db.run(conn -> loadBlocking(conn, uuid, name));
     }
 
     /** 以 upsert 寫入玩家與其技能（同一交易）。 */
     public CompletableFuture<Void> save(PlayerProfile.Snapshot s) {
         return db.run(conn -> {
-            try {
-                saveBlocking(conn, s);
-                return null;
-            } catch (SQLException ex) {
-                throw new IllegalStateException("寫入玩家資料失敗：" + s.uuid(), ex);
-            }
+            saveBlocking(conn, s);
+            return null;
         });
     }
 

@@ -1,7 +1,7 @@
-# FoilaRPG 設定（config-version 2）
-# 所有數值可自由調整。修改後用 /reload confirm 或重啟生效（依伺服器設定）。
+# FoilaRPG 設定（config-version 3）
+# 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
-config-version: 2
+config-version: 3
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -9,6 +9,15 @@ database:
   username: plugin
   # 密碼留空時讀取環境變數 FOILA_DB_PASSWORD（不要把密碼寫進這個檔案）
   password: ''
+  pool:
+    # HikariCP 連線池。預設值適合 100 人以內的單台伺服器。
+    maximum-pool-size: 8
+    minimum-idle: 2
+    connection-timeout-ms: 5000
+    idle-timeout-ms: 600000
+    max-lifetime-ms: 1800000
+    # 執行資料庫工作的獨立執行緒數（不使用區域 tick 執行緒）
+    worker-threads: 4
 
 autosave-seconds: 300
 

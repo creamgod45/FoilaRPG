@@ -109,7 +109,47 @@ finalDamage     = min(finalDamage, capHealth - 1)
 2. 寫一個最小接入原型（只接一個事件），用單元測試或獨立測試伺服器驗證。
 3. 把 3.4 的設定改動整理成設定檔範本，不直接改伺服器上的 EliteMobs 設定。
 
-## 8. 來源與未驗證項目
+## 8. 原始碼驗證結果（2026-12-20，已取得使用者同意下載）
+
+原始碼位置：`C:\Users\fuyin\IdeaProjects\EliteMobs-src\upstream`（獨立資料夾，`git clone --depth 1`，HEAD `99c51be`，2026-12-19）。
+
+- **授權**：GPL-3.0（`LICENSE`，README 也如此標示）。可以 fork 與修改，但修改後的版本需以 GPL-3.0 公開原始碼。
+- **`PlayerDamagedByEliteMobEvent.setDamage`**：存在，繼承自 `EliteDamageEvent`。注意它只改事件物件內的 `damage` 欄位，**不會改底層 Bukkit 事件的傷害**。但 EliteMobs 在 `new EventCaller(...)` 之後會呼叫 `getDamage()` 讀回（呼叫點 `PlayerDamagedByEliteMobEvent.java` 約第 666 行附近），所以對 EliteMobs 的傷害流程是有效的。
+- **`EliteMobDamagedByPlayerEvent`（玩家→精英怪）**：同樣在 `EventCaller` 之後讀回 `getDamage()`（`EliteMobDamagedByPlayerEventFilter.java` 約第 900 行附近）。
+- **可取消性**：`EliteDamageEvent implements Cancellable`，`setCancelled(true)` 會同時取消底層 Bukkit 事件；EliteMobs 會檢查 `isCancelled()`，取消後不套用傷害。兩條路徑都可用。
+- **方案 C 結論**：技術上可行。核心在兩個事件裡 `setDamage`（或取消）即可，不需要改 EliteMobs 內部公式。
+
+### Folia 相容性（已驗證：不相容，需要自行移植）
+
+- `folia-supported` 欄位：`src/main/resources` 中沒有此宣告。
+- 使用 `getScheduler()` 的檔案約 **100** 個，`BukkitRunnable` 約 102 個，`runTask*` 系列約 161 個。
+- 使用 Folia 的 `RegionScheduler`／`EntityScheduler`／`GlobalRegionScheduler`：**0** 個。
+- 結論：EliteMobs 本體完全沒有 Folia 支援。要跑在 Folia 上，必須自行把所有排程呼叫移植，工作量很大。
+
+### Folia fork 候選（GitHub 查詢結果，未 clone）
+
+搜尋 `EliteMobs` 與 `elitemobs folia` 的結果中，**沒有找到標示為 Folia 版的 EliteMobs fork**。以下是名稱或描述相關的候選：
+
+| Repo | 是否 fork | 最後 push | 內容與改動 | 與本專案的關係 |
+|---|---|---|---|---|
+| `alexey-va/EliteMobs` | 是 | 2026-10-17 | 最近的提交是「passive-only classes」補丁（針對 10.9.8）與競技場敵人等級選擇；歷史經過改寫，與上游**沒有共同祖先**，無法做 API 比較；程式樹中未發現 Folia 相關程式碼 | 最接近的 fork，但不是 Folia 版 |
+| `L0AXX/EM-WM-Bridge` | 否（獨立專案） | 2026-07-13 | 描述為「Paper 1.21.4 Folia plugin bridging EliteMobs × WeaponMechanics」，是 EliteMobs 的**外掛**而非 fork；Folia 宣告未核實 | 可參考它如何在 Folia 上呼叫 EliteMobs API |
+| `zht1232/EliteMobs` | 否 | 2026-10-31 | 描述「一个轻量级精英怪插件」，是獨立的重寫，不是 EliteMobs 的 fork | 不建議作為基礎 |
+| `Klee319/EliteMobs-trinityforge` | 否 | 2026-08-25 | 無描述，未查看內容 | 未評估 |
+| `1zyq1/EliteMobs` | 否 | 2026-08-12 | Kotlin 實作，描述「概率刷新帶技能的強化怪物」，是獨立專案 | 不是 EliteMobs 的 fork |
+
+**待你選擇**：
+1. 以官方 `MagmaGuy/EliteMobs` 為基礎，自己移植 Folia（目前建議，因為沒有可用的 Folia fork）。
+2. 以 `alexey-va/EliteMobs` 為基礎，但它不是 Folia 版，仍需移植，且歷史被改寫，來源不易追溯。
+3. 先不 fork，只用 `FoilaRPG` 的接入層搭配官方 jar，等 Folia 移植需求明確後再決定。
+
+### 仍未驗證
+
+- `L0AXX/EM-WM-Bridge` 的 Folia 宣告與實際用法（沒有 clone，未讀程式碼）。
+- 官方 jar 能否在 Folia 26.3 上載入（需要實際執行，目前不重啟）。
+- 自然精英的等級生成公式（上游原始碼中尚未確認）。
+
+## 9. 來源與未驗證項目（初版，已由第 8 節更新）
 
 - 公開文件與原始碼頁面：見第 2 節列出的 URL。
 - 未驗證：`PlayerDamagedByEliteMobEvent.setDamage` 是否存在；`EliteDamageEvent` 的可取消性；自然精英等級的生成公式；Folia 相容性；最低伺服器版本（文件未標示）。

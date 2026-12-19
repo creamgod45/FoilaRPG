@@ -1,71 +1,95 @@
 package dev.foila.rpg.storage;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import dev.foila.rpg.config.Settings;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * PostgreSQL 存取層。
+ * PostgreSQL 存取層：HikariCP 連線池 + 獨立的工作執行緒池。
  *
- * <p>所有 SQL 都在同一條專用執行緒上執行，連線只由該執行緒持有：
- * JDBC 連線不是執行緒安全的，且 Folia 上事件會在多個區域執行緒觸發，
- * 直接共用連線會產生難以重現的錯誤。呼叫端只能透過 {@link #run} 投遞工作並取得 Future。
+ * <p>規則：
+ * <ul>
+ *   <li>所有 JDBC 操作都在 {@link #run} 投遞的工作執行緒上執行，絕不在區域 tick 執行緒上。</li>
+ *   <li>每個工作借用一條連線，用完歸還連線池；交易由工作本身控制。</li>
+ *   <li>SQL 以 PreparedStatement 手寫，不使用 ORM。</li>
+ * </ul>
  */
 public final class Database implements AutoCloseable {
 
     /** 目前的資料表版本。新增結構時遞增，並在 {@link #migrate} 加入對應步驟。 */
     public static final int SCHEMA_VERSION = 2;
 
-    private final Settings.DbSettings settings;
-    private final ExecutorService executor;
-    private Connection connection;
+    /** 工作（使用連線）的函式介面，允許拋出 SQLException。 */
+    @FunctionalInterface
+    public interface Work<T> {
+        T apply(Connection connection) throws SQLException;
+    }
 
-    public Database(Settings.DbSettings settings) {
-        this.settings = settings;
-        this.executor = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "FoilaRPG-DB");
+    private final HikariDataSource dataSource;
+    private final ExecutorService workers;
+
+    public Database(Settings.DbSettings s) {
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(s.url());
+        cfg.setUsername(s.username());
+        cfg.setPassword(s.password());
+        cfg.setPoolName("FoilaRPG-Pool");
+        cfg.setMaximumPoolSize(s.maxPoolSize());
+        cfg.setMinimumIdle(s.minIdle());
+        cfg.setConnectionTimeout(s.connectionTimeoutMs());
+        cfg.setIdleTimeout(s.idleTimeoutMs());
+        cfg.setMaxLifetime(s.maxLifetimeMs());
+        this.dataSource = new HikariDataSource(cfg);
+
+        AtomicInteger n = new AtomicInteger();
+        this.workers = Executors.newFixedThreadPool(s.workerThreads(), r -> {
+            Thread t = new Thread(r, "FoilaRPG-DB-" + n.incrementAndGet());
             t.setDaemon(true);
             return t;
         });
     }
 
-    /** 建立連線並執行遷移。啟動時同步等待，失敗則拋出例外。 */
+    /** 建立連線、執行遷移。啟動時同步等待，失敗則拋出例外。 */
     public void open() throws Exception {
         Class.forName("org.postgresql.Driver");
-        executor.submit(() -> {
-            connection = DriverManager.getConnection(settings.url(), settings.username(), settings.password());
-            connection.setAutoCommit(true);
-            migrate();
+        run(conn -> {
+            migrate(conn);
             return null;
         }).get(30, TimeUnit.SECONDS);
     }
 
-    /** 在 DB 執行緒上執行工作。 */
-    public <T> CompletableFuture<T> run(Function<Connection, T> work) {
-        CompletableFuture<T> future = new CompletableFuture<>();
-        try {
-            executor.execute(() -> {
-                try {
-                    future.complete(work.apply(connection));
-                } catch (Throwable t) {
-                    future.completeExceptionally(t);
-                }
-            });
-        } catch (RuntimeException rejected) {
-            future.completeExceptionally(rejected);
-        }
-        return future;
+    /**
+     * 在工作執行緒上借用一條連線執行 {@code work}，結束後歸還連線池。
+     * 例外會包成 {@link CompletionException} 傳給 Future。
+     */
+    public <T> CompletableFuture<T> run(Work<T> work) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                return work.apply(c);
+            } catch (SQLException ex) {
+                throw new CompletionException(ex);
+            }
+        }, workers);
     }
 
-    private void migrate() throws SQLException {
+    /** 連線池目前的狀態摘要（供除錯指令或 log 使用）。 */
+    public String poolStats() {
+        return "active=" + dataSource.getHikariPoolMXBean().getActiveConnections()
+                + " idle=" + dataSource.getHikariPoolMXBean().getIdleConnections()
+                + " waiting=" + dataSource.getHikariPoolMXBean().getThreadsAwaitingConnection();
+    }
+
+    private void migrate(Connection connection) throws SQLException {
         try (Statement st = connection.createStatement()) {
             st.execute("CREATE TABLE IF NOT EXISTS foila_schema_version (version INT PRIMARY KEY)");
         }
@@ -80,11 +104,11 @@ public final class Database implements AutoCloseable {
             throw new SQLException("資料庫版本 " + current + " 高於插件支援的 " + SCHEMA_VERSION + "，請勿降版");
         }
         for (int target = current + 1; target <= SCHEMA_VERSION; target++) {
-            applyStep(target);
+            applyStep(connection, target);
         }
     }
 
-    private void applyStep(int version) throws SQLException {
+    private void applyStep(Connection connection, int version) throws SQLException {
         boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try (Statement st = connection.createStatement()) {
@@ -113,8 +137,7 @@ public final class Database implements AutoCloseable {
                     st.execute("ALTER TABLE foila_player ADD COLUMN IF NOT EXISTS " + col + " INT NOT NULL DEFAULT 0");
                 }
             }
-            try (var ps = connection.prepareStatement(
-                    "INSERT INTO foila_schema_version (version) VALUES (?)")) {
+            try (var ps = connection.prepareStatement("INSERT INTO foila_schema_version (version) VALUES (?)")) {
                 ps.setInt(1, version);
                 ps.executeUpdate();
             }
@@ -129,17 +152,15 @@ public final class Database implements AutoCloseable {
 
     @Override
     public void close() {
+        workers.shutdown();
         try {
-            executor.submit(() -> {
-                if (connection != null) {
-                    connection.close();
-                }
-                return null;
-            }).get(10, TimeUnit.SECONDS);
-        } catch (Exception ignored) {
-            // 關閉時盡力而為，錯誤已由呼叫端的 flush 報告
-        } finally {
-            executor.shutdown();
+            if (!workers.awaitTermination(10, TimeUnit.SECONDS)) {
+                workers.shutdownNow();
+            }
+        } catch (InterruptedException ex) {
+            workers.shutdownNow();
+            Thread.currentThread().interrupt();
         }
+        dataSource.close();
     }
 }

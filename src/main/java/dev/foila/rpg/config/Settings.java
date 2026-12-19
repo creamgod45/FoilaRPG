@@ -36,8 +36,21 @@ public record Settings(
         BossSettings boss
 ) {
 
-    /** 資料庫連線設定。密碼可留空，改由環境變數 FOILA_DB_PASSWORD 提供。 */
-    public record DbSettings(String url, String username, String password) {
+    /**
+     * 資料庫連線設定。密碼可留空，改由環境變數 FOILA_DB_PASSWORD 提供。
+     * 連線池（HikariCP）與工作執行緒數量也在這裡。
+     */
+    public record DbSettings(
+            String url,
+            String username,
+            String password,
+            int maxPoolSize,
+            int minIdle,
+            long connectionTimeoutMs,
+            long idleTimeoutMs,
+            long maxLifetimeMs,
+            int workerThreads
+    ) {
     }
 
     /** Boss 設定。 */
@@ -57,7 +70,7 @@ public record Settings(
     ) {
     }
 
-    public static final int CONFIG_VERSION = 2;
+    public static final int CONFIG_VERSION = 3;
 
     public static Settings load(FileConfiguration cfg, Map<String, String> env) {
         List<String> problems = new ArrayList<>();
@@ -76,6 +89,28 @@ public record Settings(
         }
         if (pw == null || pw.isBlank()) {
             problems.add("資料庫密碼未設定（database.password 或環境變數 FOILA_DB_PASSWORD）");
+        }
+
+        int maxPool = cfg.getInt("database.pool.maximum-pool-size", 8);
+        int minIdle = cfg.getInt("database.pool.minimum-idle", 2);
+        long connTimeout = cfg.getLong("database.pool.connection-timeout-ms", 5000);
+        long idleTimeout = cfg.getLong("database.pool.idle-timeout-ms", 600000);
+        long maxLifetime = cfg.getLong("database.pool.max-lifetime-ms", 1800000);
+        int workers = cfg.getInt("database.pool.worker-threads", 4);
+        if (maxPool < 1 || maxPool > 100) {
+            problems.add("database.pool.maximum-pool-size 必須介於 1 與 100 之間");
+        }
+        if (minIdle < 0 || minIdle > maxPool) {
+            problems.add("database.pool.minimum-idle 必須介於 0 與 maximum-pool-size 之間");
+        }
+        if (connTimeout < 250) {
+            problems.add("database.pool.connection-timeout-ms 不可小於 250");
+        }
+        if (idleTimeout < 10000 || maxLifetime < 30000 || (idleTimeout > maxLifetime && maxLifetime > 0)) {
+            problems.add("database.pool 的 idle-timeout-ms 不可小於 10000，max-lifetime-ms 不可小於 30000，且 idle 不可大於 lifetime");
+        }
+        if (workers < 1 || workers > 32) {
+            problems.add("database.pool.worker-threads 必須介於 1 與 32 之間");
         }
 
         int levelCap = cfg.getInt("progression.level-cap", 60);
@@ -116,7 +151,7 @@ public record Settings(
             throw new IllegalArgumentException(String.join("；", problems));
         }
         return new Settings(
-                new DbSettings(url, user, pw),
+                new DbSettings(url, user, pw, maxPool, minIdle, connTimeout, idleTimeout, maxLifetime, workers),
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
                 List.copyOf(classes), formulas, boss);
