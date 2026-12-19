@@ -1,0 +1,103 @@
+package dev.foila.rpg.core;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+/**
+ * 屬性推算（純函式，不依賴 Bukkit）。
+ *
+ * <p>順序：
+ * <ol>
+ *   <li>基礎屬性 = 職業起始值 + 職業成長 × (等級-1) + 玩家分配點數 + 技能的基礎屬性加成（ADD，再 SCALAR）</li>
+ *   <li>衍生數值 = 公式(基礎屬性)</li>
+ *   <li>衍生數值的技能加成：先加總 ADD，再乘上 SCALAR 總和</li>
+ * </ol>
+ */
+public final class StatCalculator {
+
+    private StatCalculator() {
+    }
+
+    /** 推算結果（不可變）。 */
+    public record Result(Map<PrimaryAttribute, Double> primary, Map<DerivedStat, Double> derived) {
+        public Result {
+            primary = EnumCopy.copy(PrimaryAttribute.class, primary);
+            derived = EnumCopy.copy(DerivedStat.class, derived);
+        }
+
+        public double primary(PrimaryAttribute a) {
+            return primary.getOrDefault(a, 0.0);
+        }
+
+        public double derived(DerivedStat d) {
+            return derived.getOrDefault(d, 0.0);
+        }
+    }
+
+    /** 無職業、無加點時的基準結果（給非玩家實體或尚未載入的玩家使用）。 */
+    public static Result empty(Formulas formulas) {
+        return compute(new PlayerProfile.Snapshot(new UUID(0, 0), "", null, 1, 0, 0, 0, Map.of(), java.util.Set.of()),
+                null, null, formulas);
+    }
+
+    public static Result compute(PlayerProfile.Snapshot s, RpgClass cls, SkillTree tree, Formulas formulas) {
+        Map<PrimaryAttribute, Double> addPrimary = new EnumMap<>(PrimaryAttribute.class);
+        Map<PrimaryAttribute, Double> scalarPrimary = new EnumMap<>(PrimaryAttribute.class);
+        Map<DerivedStat, Double> addDerived = new EnumMap<>(DerivedStat.class);
+        Map<DerivedStat, Double> scalarDerived = new EnumMap<>(DerivedStat.class);
+
+        if (tree != null) {
+            for (String skillId : s.unlocked()) {
+                tree.find(skillId).ifPresent(skill -> {
+                    for (StatModifier m : skill.modifiers()) {
+                        if (m.primary().isPresent()) {
+                            var target = m.operation() == StatModifier.Operation.ADD ? addPrimary : scalarPrimary;
+                            target.merge(m.primary().get(), m.amount(), Double::sum);
+                        } else if (m.derived().isPresent()) {
+                            var target = m.operation() == StatModifier.Operation.ADD ? addDerived : scalarDerived;
+                            target.merge(m.derived().get(), m.amount(), Double::sum);
+                        }
+                    }
+                });
+            }
+        }
+
+        Map<PrimaryAttribute, Double> primary = new EnumMap<>(PrimaryAttribute.class);
+        for (PrimaryAttribute a : PrimaryAttribute.values()) {
+            double base = cls == null ? 0.0 : cls.baseValue(a, s.level());
+            double value = base + s.allocated().getOrDefault(a, 0) + addPrimary.getOrDefault(a, 0.0);
+            value *= 1.0 + scalarPrimary.getOrDefault(a, 0.0);
+            primary.put(a, value);
+        }
+
+        Map<DerivedStat, Double> derived = new EnumMap<>(DerivedStat.class);
+        for (DerivedStat d : DerivedStat.values()) {
+            double value = formulas.get(d).evaluate(primary);
+            value = (value + addDerived.getOrDefault(d, 0.0)) * (1.0 + scalarDerived.getOrDefault(d, 0.0));
+            derived.put(d, value);
+        }
+        return new Result(primary, derived);
+    }
+
+    /** 基準測試用：產生可重現的玩家快照（加點與技能隨機但固定）。 */
+    public static PlayerProfile.Snapshot syntheticSnapshot(int index, RpgClass cls, SkillTree tree) {
+        Random rnd = new Random(index);
+        var unlocked = new java.util.HashSet<String>();
+        if (tree != null) {
+            for (SkillTree.Skill skill : tree.forClass(cls.id())) {
+                if (rnd.nextBoolean()) {
+                    unlocked.add(skill.id());
+                }
+            }
+        }
+        var allocated = new EnumMap<PrimaryAttribute, Integer>(PrimaryAttribute.class);
+        for (PrimaryAttribute a : PrimaryAttribute.values()) {
+            allocated.put(a, rnd.nextInt(20));
+        }
+        int level = 1 + rnd.nextInt(cls.maxLevel());
+        return new PlayerProfile.Snapshot(new UUID(0L, index), "bench" + index, cls.id(), level,
+                0L, 0, 0, allocated, unlocked);
+    }
+}

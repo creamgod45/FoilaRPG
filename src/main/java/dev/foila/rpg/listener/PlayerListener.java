@@ -1,0 +1,50 @@
+package dev.foila.rpg.listener;
+
+import dev.foila.rpg.service.ProfileService;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/** 玩家進出與重生：載入／存檔 RPG 狀態，並重新套用屬性。 */
+public final class PlayerListener implements Listener {
+
+    private final ProfileService profiles;
+    private final Logger log;
+
+    public PlayerListener(ProfileService profiles, Logger log) {
+        this.profiles = profiles;
+        this.log = log;
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void onJoin(PlayerJoinEvent event) {
+        Player p = event.getPlayer();
+        profiles.load(p.getUniqueId(), p.getName())
+                .thenAccept(profile -> profiles.applyAttributes(p))
+                .exceptionally(ex -> {
+                    log.log(Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
+                    return null;
+                });
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        Player p = event.getPlayer();
+        profiles.unload(p.getUniqueId()).exceptionally(ex -> {
+            log.log(Level.SEVERE, "儲存玩家 " + p.getName() + " 的資料失敗", ex);
+            return null;
+        });
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent event) {
+        profiles.applyAttributes(event.getPlayer());
+    }
+}

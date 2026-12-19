@@ -1,0 +1,19 @@
+name: FoilaRPG
+version: 0.1.0-mvp
+main: dev.foila.rpg.FoilaRPG
+api-version: '1.21'
+folia-supported: true
+description: 荒野冒險核心 RPG：六大基礎屬性、職業、技能樹、Boss 與壓測。
+author: Laifu
+commands:
+  foila:
+    description: FoilaRPG 指令（status、class、attr、skills、unlock、boss、bench）
+    usage: /foila <status|class|attr|skills|unlock|boss|bench>
+    permission: foila.use
+permissions:
+  foila.use:
+    description: 使用玩家指令
+    default: true
+  foila.admin:
+    description: Boss 與壓測等管理指令
+    default: op

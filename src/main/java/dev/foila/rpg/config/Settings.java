@@ -1,0 +1,318 @@
+package dev.foila.rpg.config;
+
+import dev.foila.rpg.core.DerivedStat;
+import dev.foila.rpg.core.Formulas;
+import dev.foila.rpg.core.PrimaryAttribute;
+import dev.foila.rpg.core.RpgClass;
+import dev.foila.rpg.core.SkillTree;
+import dev.foila.rpg.core.StatModifier;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 設定讀取與驗證。所有錯誤一次列出後拋出 IllegalArgumentException，
+ * 由 onEnable 記錄並停用插件，避免以錯誤設定上線。
+ */
+public record Settings(
+        DbSettings db,
+        int levelCap,
+        long xpBaseStep,
+        long xpPerLevelStep,
+        int skillPointsPerLevel,
+        long defaultMobXp,
+        Map<String, Long> mobXp,
+        int autosaveSeconds,
+        List<RpgClass> classes,
+        Formulas formulas,
+        BossSettings boss
+) {
+
+    /** 資料庫連線設定。密碼可留空，改由環境變數 FOILA_DB_PASSWORD 提供。 */
+    public record DbSettings(String url, String username, String password) {
+    }
+
+    /** Boss 設定。 */
+    public record BossSettings(
+            boolean enabled,
+            String name,
+            String entityType,
+            double maxHealth,
+            double attackDamage,
+            double enrageThreshold,
+            double enrageDamageMultiplier,
+            long rewardXp,
+            String world,
+            double x,
+            double y,
+            double z
+    ) {
+    }
+
+    public static final int CONFIG_VERSION = 2;
+
+    public static Settings load(FileConfiguration cfg, Map<String, String> env) {
+        List<String> problems = new ArrayList<>();
+
+        String url = cfg.getString("database.url", "");
+        String user = cfg.getString("database.username", "");
+        String pw = cfg.getString("database.password", "");
+        if (pw == null || pw.isBlank()) {
+            pw = env.getOrDefault("FOILA_DB_PASSWORD", "");
+        }
+        if (url == null || !url.startsWith("jdbc:postgresql:")) {
+            problems.add("database.url 必須是 jdbc:postgresql:// 開頭");
+        }
+        if (user == null || user.isBlank()) {
+            problems.add("database.username 不可為空");
+        }
+        if (pw == null || pw.isBlank()) {
+            problems.add("資料庫密碼未設定（database.password 或環境變數 FOILA_DB_PASSWORD）");
+        }
+
+        int levelCap = cfg.getInt("progression.level-cap", 60);
+        long base = cfg.getLong("progression.xp-base-step", 50);
+        long perLevel = cfg.getLong("progression.xp-per-level-step", 12);
+        int skillPointsPerLevel = cfg.getInt("progression.skill-points-per-level", 1);
+        if (levelCap < 1) {
+            problems.add("progression.level-cap 必須 >= 1");
+        }
+        if (base < 1 || perLevel < 0) {
+            problems.add("progression.xp-base-step 必須 >= 1，xp-per-level-step 必須 >= 0");
+        }
+        if (skillPointsPerLevel < 0) {
+            problems.add("progression.skill-points-per-level 不可為負數");
+        }
+
+        long defaultMobXp = cfg.getLong("progression.mob-xp.default", 4);
+        Map<String, Long> mobXp = new HashMap<>();
+        ConfigurationSection mobs = cfg.getConfigurationSection("progression.mob-xp");
+        if (mobs != null) {
+            for (String key : mobs.getKeys(false)) {
+                if (!"default".equalsIgnoreCase(key)) {
+                    mobXp.put(key.toUpperCase(Locale.ROOT), mobs.getLong(key));
+                }
+            }
+        }
+
+        int autosave = cfg.getInt("autosave-seconds", 300);
+        if (autosave < 10) {
+            problems.add("autosave-seconds 不可小於 10");
+        }
+
+        Formulas formulas = loadFormulas(cfg, problems);
+        List<RpgClass> classes = loadClasses(cfg, levelCap, problems);
+        BossSettings boss = loadBoss(cfg, problems);
+
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException(String.join("；", problems));
+        }
+        return new Settings(
+                new DbSettings(url, user, pw),
+                levelCap, base, perLevel, skillPointsPerLevel,
+                defaultMobXp, Map.copyOf(mobXp), autosave,
+                List.copyOf(classes), formulas, boss);
+    }
+
+    /** 讀取 attributes 區段：每個衍生數值的 base、coef（基礎屬性係數）、min、max，以及戰鬥常數。 */
+    static Formulas loadFormulas(FileConfiguration cfg, List<String> problems) {
+        int pointsPerLevel = cfg.getInt("attributes.points-per-level", 3);
+        if (pointsPerLevel < 0) {
+            problems.add("attributes.points-per-level 不可為負數");
+        }
+        Map<DerivedStat, Formulas.Derived> derived = new EnumMap<>(DerivedStat.class);
+        ConfigurationSection d = cfg.getConfigurationSection("attributes.derived");
+        if (d == null) {
+            problems.add("缺少 attributes.derived 區段");
+        } else {
+            for (String key : d.getKeys(false)) {
+                Optional<DerivedStat> stat = DerivedStat.find(key);
+                if (stat.isEmpty()) {
+                    problems.add("attributes.derived 中未知的衍生數值：" + key);
+                    continue;
+                }
+                ConfigurationSection s = d.getConfigurationSection(key);
+                if (s == null) {
+                    problems.add("衍生數值 " + key + " 設定不是區段");
+                    continue;
+                }
+                Map<PrimaryAttribute, Double> coef = new EnumMap<>(PrimaryAttribute.class);
+                ConfigurationSection c = s.getConfigurationSection("coef");
+                if (c != null) {
+                    for (String k : c.getKeys(false)) {
+                        PrimaryAttribute attr = PrimaryAttribute.find(k).orElse(null);
+                        if (attr == null) {
+                            problems.add("衍生數值 " + key + " 的係數含未知基礎屬性：" + k);
+                        } else {
+                            coef.put(attr, c.getDouble(k));
+                        }
+                    }
+                }
+                try {
+                    derived.put(stat.get(), new Formulas.Derived(stat.get(),
+                            s.getDouble("base", 0.0), coef,
+                            s.getDouble("min", -Double.MAX_VALUE), s.getDouble("max", Double.MAX_VALUE)));
+                } catch (IllegalArgumentException ex) {
+                    problems.add(ex.getMessage());
+                }
+            }
+        }
+
+        ConfigurationSection cb = cfg.getConfigurationSection("combat");
+        Formulas.CombatRules rules = null;
+        if (cb == null) {
+            problems.add("缺少 combat 區段");
+        } else {
+            try {
+                rules = new Formulas.CombatRules(
+                        cb.getDouble("min-hit-chance", 0.05),
+                        cb.getDouble("max-hit-chance", 0.95),
+                        cb.getDouble("mob-accuracy", 40),
+                        cb.getDouble("mob-evasion", 0),
+                        cb.getDouble("mob-crit-rate", 0.05),
+                        cb.getDouble("mob-crit-damage", 1.5),
+                        cb.getDouble("aggro-per-damage", 1.0));
+            } catch (IllegalArgumentException ex) {
+                problems.add(ex.getMessage());
+            }
+        }
+
+        if (rules == null || d == null) {
+            return null;
+        }
+        try {
+            return new Formulas(derived, pointsPerLevel, rules);
+        } catch (IllegalArgumentException ex) {
+            problems.add(ex.getMessage());
+            return null;
+        }
+    }
+
+    private static List<RpgClass> loadClasses(FileConfiguration cfg, int levelCap, List<String> problems) {
+        List<RpgClass> out = new ArrayList<>();
+        ConfigurationSection root = cfg.getConfigurationSection("classes");
+        if (root == null) {
+            problems.add("缺少 classes 區段");
+            return out;
+        }
+        for (String id : root.getKeys(false)) {
+            ConfigurationSection s = root.getConfigurationSection(id);
+            if (s == null) {
+                problems.add("職業 " + id + " 設定不是區段");
+                continue;
+            }
+            try {
+                String parent = s.getString("parent");
+                out.add(new RpgClass(
+                        id,
+                        s.getString("name", id),
+                        s.getString("description", ""),
+                        s.getBoolean("default", false),
+                        parent == null || parent.isBlank() ? null : parent,
+                        Math.min(s.getInt("max-level", levelCap), levelCap),
+                        attributeMap(s.getConfigurationSection("base"), id + ".base", problems),
+                        attributeMap(s.getConfigurationSection("growth"), id + ".growth", problems)));
+            } catch (IllegalArgumentException ex) {
+                problems.add(ex.getMessage());
+            }
+        }
+        return out;
+    }
+
+    private static Map<PrimaryAttribute, Double> attributeMap(ConfigurationSection s, String where, List<String> problems) {
+        Map<PrimaryAttribute, Double> map = new EnumMap<>(PrimaryAttribute.class);
+        if (s == null) {
+            return map;
+        }
+        for (String k : s.getKeys(false)) {
+            PrimaryAttribute attr = PrimaryAttribute.find(k).orElse(null);
+            if (attr == null) {
+                problems.add(where + " 含未知基礎屬性：" + k);
+            } else {
+                map.put(attr, s.getDouble(k));
+            }
+        }
+        return map;
+    }
+
+    private static BossSettings loadBoss(FileConfiguration cfg, List<String> problems) {
+        ConfigurationSection b = cfg.getConfigurationSection("boss");
+        if (b == null) {
+            problems.add("缺少 boss 區段");
+            return null;
+        }
+        double threshold = b.getDouble("enrage-threshold", 0.3);
+        if (threshold <= 0 || threshold >= 1) {
+            problems.add("boss.enrage-threshold 必須介於 0 與 1 之間");
+        }
+        double maxHealth = b.getDouble("max-health", 400);
+        if (maxHealth <= 0) {
+            problems.add("boss.max-health 必須 > 0");
+        }
+        ConfigurationSection sp = b.getConfigurationSection("spawn");
+        return new BossSettings(
+                b.getBoolean("enabled", true),
+                b.getString("name", "Boss"),
+                b.getString("entity", "RAVAGER").toUpperCase(Locale.ROOT),
+                maxHealth,
+                b.getDouble("attack-damage", 12),
+                threshold,
+                b.getDouble("enrage-damage-multiplier", 1.5),
+                b.getLong("reward-xp", 500),
+                sp == null ? "world" : sp.getString("world", "world"),
+                sp == null ? 0 : sp.getDouble("x", 0),
+                sp == null ? 70 : sp.getDouble("y", 70),
+                sp == null ? 0 : sp.getDouble("z", 0));
+    }
+
+    /** 從 skills.yml 讀取技能樹，並以職業 id 集合驗證。 */
+    public static SkillTree loadSkills(FileConfiguration skillsCfg, Set<String> classIds) {
+        List<SkillTree.Skill> skills = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        ConfigurationSection root = skillsCfg.getConfigurationSection("skills");
+        if (root == null) {
+            throw new IllegalArgumentException("skills.yml 缺少 skills 區段");
+        }
+        for (String id : root.getKeys(false)) {
+            ConfigurationSection s = root.getConfigurationSection(id);
+            if (s == null) {
+                problems.add("技能 " + id + " 設定不是區段");
+                continue;
+            }
+            List<StatModifier> mods = new ArrayList<>();
+            for (Map<?, ?> raw : s.getMapList("modifiers")) {
+                try {
+                    String stat = String.valueOf(raw.get("stat"));
+                    String op = String.valueOf(raw.get("op"));
+                    double amount = Double.parseDouble(String.valueOf(raw.get("amount")));
+                    mods.add(new StatModifier(stat, StatModifier.Operation.parse(op), amount));
+                } catch (RuntimeException ex) {
+                    problems.add("技能 " + id + " 的屬性修飾錯誤：" + ex.getMessage());
+                }
+            }
+            skills.add(new SkillTree.Skill(
+                    id,
+                    s.getString("class", ""),
+                    s.getString("name", id),
+                    s.getInt("cost", 1),
+                    s.getStringList("requires"),
+                    mods));
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException(String.join("；", problems));
+        }
+        try {
+            return new SkillTree(skills, classIds);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(ex.getMessage(), ex);
+        }
+    }
+}

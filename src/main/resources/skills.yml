@@ -1,0 +1,51 @@
+# 技能樹（資料驅動）。修改後重新載入插件生效。
+# 每個技能：
+#   class     所屬職業 id（必須存在於 config.yml 的 classes）
+#   name      顯示名稱
+#   cost      消耗的技能點（至少 1）
+#   requires  前置技能 id（必須同職業，不可循環）
+#   modifiers 屬性修飾；stat 可用基礎屬性（str vit agi dex int luk）或衍生數值（atk、def、crit_rate…）
+#             op 為 add（加法）或 scalar（乘上 1+amount）
+skills:
+  iron_skin:
+    class: warrior
+    name: 鐵皮
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: def, op: add, amount: 3}
+  berserk:
+    class: warrior
+    name: 狂怒
+    cost: 1
+    requires: [iron_skin]
+    modifiers:
+      - {stat: str, op: add, amount: 3}
+  bloodlust:
+    class: warrior
+    name: 嗜血
+    cost: 2
+    requires: [berserk]
+    modifiers:
+      - {stat: atk, op: scalar, amount: 0.1}
+  eagle_eye:
+    class: ranger
+    name: 鷹眼
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: dex, op: add, amount: 3}
+  light_step:
+    class: ranger
+    name: 輕身
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: move_speed, op: scalar, amount: 0.1}
+  piercing:
+    class: ranger
+    name: 穿甲箭
+    cost: 2
+    requires: [eagle_eye]
+    modifiers:
+      - {stat: ranged_bonus, op: add, amount: 0.15}
