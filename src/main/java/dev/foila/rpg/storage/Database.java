@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Database implements AutoCloseable {
 
     /** 目前的資料表版本。新增結構時遞增，並在 {@link #migrate} 加入對應步驟。 */
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     /** 工作（使用連線）的函式介面，允許拋出 SQLException。 */
     @FunctionalInterface
@@ -73,13 +74,18 @@ public final class Database implements AutoCloseable {
      * 例外會包成 {@link CompletionException} 傳給 Future。
      */
     public <T> CompletableFuture<T> run(Work<T> work) {
-        return CompletableFuture.supplyAsync(() -> {
-            try (Connection c = dataSource.getConnection()) {
-                return work.apply(c);
-            } catch (SQLException ex) {
-                throw new CompletionException(ex);
-            }
-        }, workers);
+        try {
+            return CompletableFuture.supplyAsync(() -> {
+                try (Connection c = dataSource.getConnection()) {
+                    return work.apply(c);
+                } catch (SQLException ex) {
+                    throw new CompletionException(ex);
+                }
+            }, workers);
+        } catch (RejectedExecutionException ex) {
+            // 插件關閉後才送出的工作：以失敗的 future 回報，不讓例外直接傳到呼叫端
+            return CompletableFuture.failedFuture(ex);
+        }
     }
 
     /** 連線池目前的狀態摘要（供除錯指令或 log 使用）。 */
@@ -136,6 +142,26 @@ public final class Database implements AutoCloseable {
                 for (String col : new String[]{"attr_str", "attr_vit", "attr_agi", "attr_dex", "attr_int", "attr_luk"}) {
                     st.execute("ALTER TABLE foila_player ADD COLUMN IF NOT EXISTS " + col + " INT NOT NULL DEFAULT 0");
                 }
+            }
+            if (version == 3) {
+                // 經濟：餘額快照 + 交易紀錄（每筆交易一列）。金額以「分」為單位的 BIGINT 儲存。
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS foila_economy_account (
+                            uuid UUID PRIMARY KEY,
+                            balance_cents BIGINT NOT NULL CHECK (balance_cents >= 0),
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                        )""");
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS foila_economy_ledger (
+                            id BIGSERIAL PRIMARY KEY,
+                            uuid UUID NOT NULL,
+                            amount_cents BIGINT NOT NULL,
+                            balance_after_cents BIGINT NOT NULL,
+                            reason VARCHAR(64) NOT NULL,
+                            source_plugin VARCHAR(64) NOT NULL,
+                            created_at TIMESTAMPTZ NOT NULL
+                        )""");
+                st.execute("CREATE INDEX IF NOT EXISTS foila_economy_ledger_uuid_time ON foila_economy_ledger (uuid, created_at)");
             }
             try (var ps = connection.prepareStatement("INSERT INTO foila_schema_version (version) VALUES (?)")) {
                 ps.setInt(1, version);

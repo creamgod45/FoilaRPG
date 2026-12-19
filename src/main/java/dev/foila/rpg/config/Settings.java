@@ -6,8 +6,10 @@ import dev.foila.rpg.core.PrimaryAttribute;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
 import dev.foila.rpg.core.StatModifier;
+import dev.foila.rpg.economy.Money;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.plugin.ServicePriority;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -33,7 +35,8 @@ public record Settings(
         int autosaveSeconds,
         List<RpgClass> classes,
         Formulas formulas,
-        BossSettings boss
+        BossSettings boss,
+        EconomySettings economy
 ) {
 
     /**
@@ -70,7 +73,17 @@ public record Settings(
     ) {
     }
 
-    public static final int CONFIG_VERSION = 3;
+    /** 經濟設定。金額在設定檔以貨幣單位書寫，載入後換算為分。 */
+    public record EconomySettings(
+            String currencySingular,
+            String currencyPlural,
+            long startingBalanceCents,
+            boolean registerVault,
+            ServicePriority vaultPriority
+    ) {
+    }
+
+    public static final int CONFIG_VERSION = 4;
 
     public static Settings load(FileConfiguration cfg, Map<String, String> env) {
         List<String> problems = new ArrayList<>();
@@ -146,6 +159,7 @@ public record Settings(
         Formulas formulas = loadFormulas(cfg, problems);
         List<RpgClass> classes = loadClasses(cfg, levelCap, problems);
         BossSettings boss = loadBoss(cfg, problems);
+        EconomySettings economy = loadEconomy(cfg, problems);
 
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException(String.join("；", problems));
@@ -154,7 +168,45 @@ public record Settings(
                 new DbSettings(url, user, pw, maxPool, minIdle, connTimeout, idleTimeout, maxLifetime, workers),
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
-                List.copyOf(classes), formulas, boss);
+                List.copyOf(classes), formulas, boss, economy);
+    }
+
+    private static EconomySettings loadEconomy(FileConfiguration cfg, List<String> problems) {
+        ConfigurationSection e = cfg.getConfigurationSection("economy");
+        if (e == null) {
+            problems.add("缺少 economy 區段");
+            return null;
+        }
+        String singular = e.getString("currency-singular", "金幣");
+        String plural = e.getString("currency-plural", "金幣");
+        if (singular == null || singular.isBlank() || plural == null || plural.isBlank()) {
+            problems.add("economy.currency-singular 與 currency-plural 不可為空");
+        }
+        double start = e.getDouble("starting-balance", 0);
+        long startCents = 0;
+        if (start < 0) {
+            problems.add("economy.starting-balance 不可為負數");
+        } else {
+            try {
+                startCents = Money.fromDecimal(start);
+            } catch (IllegalArgumentException ex) {
+                problems.add("economy.starting-balance 無效：" + ex.getMessage());
+            }
+        }
+        ServicePriority priority = ServicePriority.Lowest;
+        String raw = e.getString("vault-priority", "LOWEST");
+        Optional<ServicePriority> parsed = Optional.empty();
+        for (ServicePriority p : ServicePriority.values()) {
+            if (p.name().equalsIgnoreCase(raw == null ? "" : raw.trim())) {
+                parsed = Optional.of(p);
+            }
+        }
+        if (parsed.isPresent()) {
+            priority = parsed.get();
+        } else {
+            problems.add("economy.vault-priority 必須是 LOWEST、LOW、NORMAL、HIGH 或 HIGHEST");
+        }
+        return new EconomySettings(singular, plural, startCents, e.getBoolean("register-vault", true), priority);
     }
 
     /** 讀取 attributes 區段：每個衍生數值的 base、coef（基礎屬性係數）、min、max，以及戰鬥常數。 */

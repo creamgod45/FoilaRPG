@@ -63,6 +63,26 @@ class ConfigDefaultsTest {
     }
 
     @Test
+    void economyDefaultsKeepVaultBehindAnyExistingEconomyPlugin() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        Assertions.assertEquals(0L, s.economy().startingBalanceCents());
+        Assertions.assertTrue(s.economy().registerVault());
+        Assertions.assertEquals(org.bukkit.plugin.ServicePriority.Lowest, s.economy().vaultPriority());
+        Assertions.assertEquals("金幣", s.economy().currencySingular());
+    }
+
+    @Test
+    void badVaultPriorityAndNegativeStartingBalanceAreRejected() throws Exception {
+        YamlConfiguration cfg = resource("config.yml");
+        cfg.set("economy.vault-priority", "BOGUS");
+        cfg.set("economy.starting-balance", -1);
+        var ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
+        Assertions.assertTrue(ex.getMessage().contains("economy.vault-priority"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("economy.starting-balance"), ex.getMessage());
+    }
+
+    @Test
     void badPoolSettingsAreRejected() throws Exception {
         YamlConfiguration cfg = resource("config.yml");
         cfg.set("database.pool.maximum-pool-size", 0);

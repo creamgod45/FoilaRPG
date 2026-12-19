@@ -1,7 +1,7 @@
-# FoilaRPG 設定（config-version 3）
+# FoilaRPG 設定（config-version 4）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
-config-version: 3
+config-version: 4
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -20,6 +20,19 @@ database:
     worker-threads: 4
 
 autosave-seconds: 300
+
+economy:
+  # 貨幣名稱（Vault 與顯示用）
+  currency-singular: 金幣
+  currency-plural: 金幣
+  # 玩家第一次載入（資料庫沒有帳戶）時的初始餘額，會記入交易紀錄（原因 starting-balance）
+  starting-balance: 0
+  # 是否向 Vault 註冊經濟提供者（伺服器沒有安裝 Vault 時自動略過）
+  register-vault: true
+  # Vault 的提供者優先級：LOWEST / LOW / NORMAL / HIGH / HIGHEST。Vault 會使用優先級最高的提供者。
+  # 預設 LOWEST：伺服器上已有其他經濟插件（例如 CMI）時，那個插件仍是 Vault 的主要經濟。
+  # 等要切換到 FoilaRPG 經濟時，再把這裡調高（並關閉 CMI 的經濟）。
+  vault-priority: LOWEST
 
 progression:
   level-cap: 60
