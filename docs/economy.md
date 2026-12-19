@@ -3,7 +3,7 @@
 FoilaRPG 自己提供貨幣：餘額與交易紀錄存在 PostgreSQL，並向 Vault 註冊為經濟提供者。
 同時對外提供 `EconomyBridge`，給 EliteMobs 等插件（掉落、任務獎勵）使用。
 
-## 資料表（schema v3）
+## 資料表（schema v4）
 
 | 表 | 內容 |
 |---|---|

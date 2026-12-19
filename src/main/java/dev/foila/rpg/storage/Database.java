@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Database implements AutoCloseable {
 
     /** 目前的資料表版本。新增結構時遞增，並在 {@link #migrate} 加入對應步驟。 */
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     /** 工作（使用連線）的函式介面，允許拋出 SQLException。 */
     @FunctionalInterface
@@ -144,6 +144,10 @@ public final class Database implements AutoCloseable {
                 }
             }
             if (version == 3) {
+                // 資料版本：upsert 只套用比資料庫中更新的快照，防止舊快照晚到造成回檔
+                st.execute("ALTER TABLE foila_player ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 0");
+            }
+            if (version == 4) {
                 // 經濟：餘額快照 + 交易紀錄（每筆交易一列）。金額以「分」為單位的 BIGINT 儲存。
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS foila_economy_account (

@@ -15,6 +15,9 @@ public final class PlayerProfile {
 
     /**
      * 不可變快照。{@code allocated} 是玩家用屬性點分配的數值（不含職業的起始值與成長）。
+     *
+     * <p>{@code revision} 是資料版本：每次變更都會遞增，存檔時只有比資料庫中更新的版本才會寫入，
+     * 防止較舊的快照晚到而蓋掉較新的資料。新玩家（資料庫中沒有資料）為 0。
      */
     public record Snapshot(
             UUID uuid,
@@ -25,13 +28,23 @@ public final class PlayerProfile {
             int skillPoints,
             int attributePoints,
             Map<PrimaryAttribute, Integer> allocated,
-            Set<String> unlocked
+            Set<String> unlocked,
+            long revision
     ) {
         public Snapshot {
             Objects.requireNonNull(uuid, "uuid");
             name = name == null ? "" : name;
             allocated = EnumCopy.copy(PrimaryAttribute.class, allocated);
             unlocked = Set.copyOf(unlocked == null ? Set.of() : unlocked);
+            if (revision < 0) {
+                throw new IllegalArgumentException("revision 不可為負數");
+            }
+        }
+
+        /** 不含資料版本的快照（revision 0），供推算與測試使用。 */
+        public Snapshot(UUID uuid, String name, String classId, int level, long xp, int skillPoints,
+                        int attributePoints, Map<PrimaryAttribute, Integer> allocated, Set<String> unlocked) {
+            this(uuid, name, classId, level, xp, skillPoints, attributePoints, allocated, unlocked, 0L);
         }
     }
 
@@ -44,6 +57,7 @@ public final class PlayerProfile {
     private int attributePoints;
     private final Map<PrimaryAttribute, Integer> allocated = new EnumMap<>(PrimaryAttribute.class);
     private final Set<String> unlocked;
+    private long revision;
 
     public PlayerProfile(UUID uuid, String name) {
         this(new Snapshot(uuid, name, null, 1, 0L, 0, 0, Map.of(), Set.of()));
@@ -59,6 +73,7 @@ public final class PlayerProfile {
         this.attributePoints = Math.max(0, s.attributePoints());
         this.allocated.putAll(s.allocated());
         this.unlocked = new HashSet<>(s.unlocked());
+        this.revision = s.revision();
     }
 
     public UUID uuid() {
@@ -67,11 +82,21 @@ public final class PlayerProfile {
 
     public synchronized Snapshot snapshot() {
         return new Snapshot(uuid, name, classId, level, xp, skillPoints, attributePoints,
-                Map.copyOf(allocated), Set.copyOf(unlocked));
+                Map.copyOf(allocated), Set.copyOf(unlocked), revision);
     }
 
+    /** 目前的資料版本。 */
+    public synchronized long revision() {
+        return revision;
+    }
+
+    /** 更新玩家名稱（改名後登入時使用）；名稱有變才遞增版本。 */
     public synchronized void updateName(String newName) {
-        this.name = newName == null ? "" : newName;
+        String n = newName == null ? "" : newName;
+        if (!n.equals(this.name)) {
+            this.name = n;
+            revision++;
+        }
     }
 
     /** 選擇初始職業。只能在尚未選過職業時進行，且目標必須是 defaultClass。 */
@@ -80,6 +105,7 @@ public final class PlayerProfile {
             return false;
         }
         this.classId = target.id();
+        revision++;
         return true;
     }
 
@@ -93,6 +119,7 @@ public final class PlayerProfile {
         }
         int cap = Math.min(curve.levelCap(), classMaxLevel);
         this.xp += amount;
+        revision++;
         int newLevel = Math.min(curve.levelForXp(xp), cap);
         int gained = Math.max(0, newLevel - level);
         if (gained > 0) {
@@ -110,6 +137,7 @@ public final class PlayerProfile {
         }
         attributePoints--;
         allocated.merge(attr, 1, Integer::sum);
+        revision++;
         return true;
     }
 
@@ -119,6 +147,7 @@ public final class PlayerProfile {
         if (result == SkillTree.UnlockResult.OK) {
             unlocked.add(skill.id());
             skillPoints -= skill.cost();
+            revision++;
         }
         return result;
     }
