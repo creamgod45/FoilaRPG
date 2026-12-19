@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -27,6 +28,10 @@ import java.util.logging.Logger;
  *   <li>每批在一個資料庫交易內完成：更新餘額快照並插入所有交易紀錄，要嘛全部寫入，要嘛全部回滾。</li>
  *   <li>寫入失敗時，該批交易放回佇列前端，{@code retryDelayMs} 後重試，不會遺失也不會亂序。</li>
  *   <li>玩家離線時先移出快取，但會等待未寫入的交易全部寫完（{@link #unload}）。</li>
+ *   <li>重新上線時，讀取餘額會排在上一次登入的交易全部寫完之後；否則會讀到尚未寫入的舊餘額，
+ *       之後的寫入又以絕對餘額覆寫，造成金額遺失。</li>
+ *   <li>每筆交易帶唯一的 {@code txId}，寫入層以它辨識已寫入的紀錄（重試不重複），
+ *       並檢查資料庫餘額與帳本是否連續（見 {@link EconomyRepository}）。</li>
  * </ul>
  *
  * <h2>執行緒</h2>
@@ -49,6 +54,8 @@ public final class EconomyService implements EconomyBridge {
     private final ConcurrentHashMap<UUID, Account> accounts = new ConcurrentHashMap<>();
     /** 仍有未寫入交易（或寫入中）的帳戶，包含已卸載但尚未寫完的帳戶。 */
     private final Set<Account> unflushed = ConcurrentHashMap.newKeySet();
+    /** 已離線但仍有交易未寫完的玩家：值在全部寫完時完成。重新載入要等它。 */
+    private final Map<UUID, CompletableFuture<Void>> draining = new ConcurrentHashMap<>();
 
     /**
      * @param store               持久化層
@@ -74,16 +81,24 @@ public final class EconomyService implements EconomyBridge {
 
     /**
      * 載入玩家的餘額。已載入或載入中時回傳同一個 future，不會重複讀取。
+     * 若上一次登入還有交易未寫完，會等它們寫完才讀取餘額。
      * 失敗時會移除該帳戶，下次上線再試。
      */
     public CompletableFuture<Void> load(UUID player) {
         boolean[] created = {false};
+        @SuppressWarnings("unchecked")
+        CompletableFuture<Void>[] previous = new CompletableFuture[1];
         Account account = accounts.computeIfAbsent(player, id -> {
             created[0] = true;
+            // 與 unload 的 compute 在同一個鍵上互斥，因此看得到最新的未寫完狀態
+            previous[0] = draining.get(id);
             return new Account(id);
         });
         if (created[0]) {
-            store.loadBalance(player).whenComplete((balance, ex) -> onLoaded(account, balance, ex));
+            CompletableFuture<Void> before = previous[0] == null
+                    ? CompletableFuture.completedFuture(null) : previous[0];
+            before.thenCompose(ignored -> store.loadBalance(player))
+                    .whenComplete((balance, ex) -> onLoaded(account, balance, ex));
         }
         return account.loadFuture;
     }
@@ -93,14 +108,26 @@ public final class EconomyService implements EconomyBridge {
      * 回傳的 future 在所有未寫入的交易寫完後才完成。
      */
     public CompletableFuture<Void> unload(UUID player) {
-        Account account = accounts.remove(player);
-        if (account == null) {
+        @SuppressWarnings("unchecked")
+        CompletableFuture<Void>[] drained = new CompletableFuture[1];
+        accounts.compute(player, (id, account) -> {
+            if (account != null) {
+                synchronized (account) {
+                    account.evicted = true;
+                    drained[0] = drainLocked(account);
+                }
+                if (!drained[0].isDone()) {
+                    draining.put(id, drained[0]);
+                }
+            }
+            return null;
+        });
+        if (drained[0] == null) {
             return CompletableFuture.completedFuture(null);
         }
-        synchronized (account) {
-            account.evicted = true;
-            return drainLocked(account);
-        }
+        CompletableFuture<Void> done = drained[0];
+        done.whenComplete((v, ex) -> draining.remove(player, done));
+        return done;
     }
 
     /** 關閉前使用：觸發所有未寫入帳戶的寫入，回傳的 future 在全部寫完後完成。 */
@@ -196,7 +223,7 @@ public final class EconomyService implements EconomyBridge {
     }
 
     private void appendLocked(Account account, long delta, String reason, String sourcePlugin) {
-        account.pending.add(new LedgerEntry(account.uuid, delta, account.balance,
+        account.pending.add(new LedgerEntry(UUID.randomUUID(), account.uuid, delta, account.balance,
                 clip(reason), clip(sourcePlugin), Instant.now()));
         unflushed.add(account);
         kickLocked(account);

@@ -149,6 +149,7 @@ public final class Database implements AutoCloseable {
             }
             if (version == 4) {
                 // 經濟：餘額快照 + 交易紀錄（每筆交易一列）。金額以「分」為單位的 BIGINT 儲存。
+                // tx_id 唯一：重試寫入時用來辨識已寫入的紀錄，避免重複。
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS foila_economy_account (
                             uuid UUID PRIMARY KEY,
@@ -158,6 +159,7 @@ public final class Database implements AutoCloseable {
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS foila_economy_ledger (
                             id BIGSERIAL PRIMARY KEY,
+                            tx_id UUID NOT NULL UNIQUE,
                             uuid UUID NOT NULL,
                             amount_cents BIGINT NOT NULL,
                             balance_after_cents BIGINT NOT NULL,

@@ -1,11 +1,14 @@
 package dev.foila.rpg.economy;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
  * 一筆交易紀錄（對應 foila_economy_ledger 的一列）。
  *
+ * @param txId              交易編號（產生交易時決定）。資料表上唯一，重試寫入時用來辨識已寫入的紀錄，
+ *                          避免「已提交但回應遺失」後重試造成重複紀錄
  * @param player            玩家 UUID
  * @param amountCents       變動量（正數為入帳，負數為出帳），單位為分
  * @param balanceAfterCents 交易後的餘額，單位為分
@@ -14,6 +17,7 @@ import java.util.UUID;
  * @param createdAt         交易發生時間（Java 端記錄，批次寫入時不會被延後）
  */
 public record LedgerEntry(
+        UUID txId,
         UUID player,
         long amountCents,
         long balanceAfterCents,
@@ -21,4 +25,9 @@ public record LedgerEntry(
         String sourcePlugin,
         Instant createdAt
 ) {
+    public LedgerEntry {
+        Objects.requireNonNull(txId, "txId");
+        Objects.requireNonNull(player, "player");
+        Objects.requireNonNull(createdAt, "createdAt");
+    }
 }

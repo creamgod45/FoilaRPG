@@ -293,6 +293,10 @@ public final class VaultEconomyProvider implements Economy {
     }
 
     private EconomyResponse move(UUID id, double amount, boolean withdraw) {
+        // 先檢查原始值：-0.001 之類的負數四捨五入後會變成 0，不可被當成成功的零元交易
+        if (amount < 0) {
+            return failure("金額不可為負數", balanceId(id));
+        }
         long cents;
         try {
             cents = Money.fromDecimal(amount);

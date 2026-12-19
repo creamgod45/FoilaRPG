@@ -278,6 +278,85 @@ class EconomyServiceTest {
         Assertions.assertEquals(5L, s.balance(p).getAsLong());
     }
 
+    @Test
+    void rejoinReadsBalanceOnlyAfterPreviousSessionWritesLand() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(dbPool);
+        EconomyService s = service(store, 0, 50);
+        UUID p = UUID.randomUUID();
+        s.load(p).get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+        store.failNext.set(2);                  // 上一次登入的寫入先失敗兩次（等待重試中）
+        Assertions.assertTrue(s.deposit(p, 1000, "drop", "EliteMobs").ok());
+        CompletableFuture<Void> quit = s.unload(p);
+        Assertions.assertFalse(quit.isDone(), "此時 1000 還沒寫入資料庫");
+
+        s.load(p).get(WAIT_SECONDS, TimeUnit.SECONDS);   // 立刻重新上線
+        Assertions.assertTrue(quit.isDone(), "重新載入必須等上一次登入的交易寫完");
+        Assertions.assertEquals(1000L, s.balance(p).getAsLong(), "不可讀到尚未寫入的舊餘額");
+
+        Assertions.assertTrue(s.deposit(p, 10, "drop", "EliteMobs").ok());
+        s.flushAll().get(WAIT_SECONDS, TimeUnit.SECONDS);
+        Assertions.assertEquals(1010L, store.balances.get(p));
+        Assertions.assertEquals(2, store.ledgerOf(p).size());
+        Assertions.assertEquals(0, store.conflicts.get());
+    }
+
+    @Test
+    void retryAfterLostCommitAcknowledgementDoesNotDuplicateLedgerRows() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(dbPool);
+        EconomyService s = service(store, 0, 5);
+        UUID p = UUID.randomUUID();
+        s.load(p).get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+        store.ackLostNext.set(1);
+        s.deposit(p, 300, "a", "t");
+        Thread.sleep(20);                       // 讓第一批「已寫入但回報失敗」，接著重試
+        s.deposit(p, 200, "b", "t");            // 重試批次 = 已寫入的 a + 新的 b
+        s.flushAll().get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+        List<LedgerEntry> rows = store.ledgerOf(p);
+        Assertions.assertEquals(List.of("a", "b"), rows.stream().map(LedgerEntry::reason).toList(),
+                "重試不可重複寫入已提交的紀錄");
+        Assertions.assertEquals(500L, store.balances.get(p));
+        Assertions.assertEquals(0, store.conflicts.get());
+    }
+
+    @Test
+    void externallyModifiedBalanceIsNeverOverwritten() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(dbPool);
+        UUID p = UUID.randomUUID();
+        store.balances.put(p, 100L);
+        EconomyService s = service(store, 0, 5);
+        s.load(p).get(WAIT_SECONDS, TimeUnit.SECONDS);
+
+        store.balances.put(p, 7L);              // 其他來源在玩家線上時改了資料庫餘額
+        s.deposit(p, 50, "drop", "t");          // 記憶體預期 100 → 150
+        CompletableFuture<Void> flushed = s.flushAll();
+        Thread.sleep(100);
+        Assertions.assertFalse(flushed.isDone(), "不連續時不可寫入，交易留在記憶體重試");
+        Assertions.assertTrue(store.conflicts.get() >= 2);
+        Assertions.assertEquals(7L, store.balances.get(p), "不可覆寫外部修改後的餘額");
+        Assertions.assertTrue(store.ledgerOf(p).isEmpty());
+
+        store.balances.put(p, 100L);            // 管理員把資料修回一致後，重試會成功
+        flushed.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        Assertions.assertEquals(150L, store.balances.get(p));
+        Assertions.assertEquals(1, store.ledgerOf(p).size());
+    }
+
+    @Test
+    void everyLedgerEntryHasAUniqueTransactionId() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(dbPool);
+        EconomyService s = service(store, 0);
+        UUID p = UUID.randomUUID();
+        s.load(p).get(WAIT_SECONDS, TimeUnit.SECONDS);
+        for (int i = 0; i < 50; i++) {
+            s.deposit(p, 1, "x", "t");
+        }
+        s.flushAll().get(WAIT_SECONDS, TimeUnit.SECONDS);
+        Assertions.assertEquals(50, store.ledgerOf(p).stream().map(LedgerEntry::txId).distinct().count());
+    }
+
     /** 第一次載入失敗、之後成功的持久化層。 */
     private static final class AtomicLoads implements EconomyStore {
         private final UUID player;

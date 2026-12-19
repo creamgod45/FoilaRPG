@@ -68,6 +68,9 @@ class VaultEconomyProviderTest {
 
         Assertions.assertEquals(ResponseType.SUCCESS, vault.withdrawPlayer(op, 0).type);
         Assertions.assertEquals(ResponseType.FAILURE, vault.withdrawPlayer(op, -1).type);
+        // 四捨五入後為 0 的負數仍是負數，不可回報成功
+        Assertions.assertEquals(ResponseType.FAILURE, vault.withdrawPlayer(op, -0.001).type);
+        Assertions.assertEquals(ResponseType.FAILURE, vault.depositPlayer(op, -0.004).type);
         Assertions.assertEquals(ResponseType.FAILURE, vault.depositPlayer(op, Double.NaN).type);
 
         Assertions.assertEquals("2.50 金幣", vault.format(2.5));
