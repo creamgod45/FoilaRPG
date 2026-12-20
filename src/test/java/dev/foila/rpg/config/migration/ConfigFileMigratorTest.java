@@ -1,0 +1,174 @@
+package dev.foila.rpg.config.migration;
+
+import dev.foila.rpg.config.Settings;
+import dev.foila.rpg.migration.BackupIndex;
+import dev.foila.rpg.migration.FileMigrationLog;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+/** 設定檔逐版遷移：用 git 歷史中真實的舊版 config.yml。 */
+class ConfigFileMigratorTest {
+
+    private static void copyResource(String name, Path target) throws Exception {
+        try (InputStream in = ConfigFileMigratorTest.class.getClassLoader().getResourceAsStream(name)) {
+            Assertions.assertNotNull(in, "找不到 " + name);
+            Files.createDirectories(target.getParent());
+            Files.copy(in, target);
+        }
+    }
+
+    private static ConfigFileMigrator migrator(Path dir) {
+        return new ConfigFileMigrator(dir, new FileMigrationLog(dir.resolve("logs").resolve("config-migration.log"), null));
+    }
+
+    private static String log(Path dir) throws Exception {
+        return Files.readString(dir.resolve("logs").resolve("config-migration.log"), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void v2FileUpgradesStepByStepKeepingUserValues(@TempDir Path dir) throws Exception {
+        Path cfgFile = dir.resolve("config.yml");
+        copyResource("history/config-v2-b9a9594.yml", cfgFile);
+        // 使用者改過的值，以及使用者刻意刪掉的鍵
+        YamlConfiguration user = YamlConfiguration.loadConfiguration(cfgFile.toFile());
+        user.set("progression.level-cap", 80);
+        user.set("database.username", "custom_user");
+        user.set("database.pool.worker-threads", 9);       // v3 才會新增的鍵，使用者先手動加了
+        user.set("progression.mob-xp.ZOMBIE", null);       // 刪掉預設怪物經驗
+        user.save(cfgFile.toFile());
+        byte[] before = Files.readAllBytes(cfgFile);
+
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
+
+        Assertions.assertEquals(2, r.from());
+        Assertions.assertEquals(Settings.CONFIG_VERSION, r.to());
+        Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration"), r.steps());
+        YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
+        Assertions.assertEquals(5, after.getInt("config-version"));
+        Assertions.assertEquals(80, after.getInt("progression.level-cap"), "使用者的值要保留");
+        Assertions.assertEquals("custom_user", after.getString("database.username"));
+        Assertions.assertEquals(9, after.getInt("database.pool.worker-threads"), "已存在的鍵不可被預設值覆蓋");
+        Assertions.assertEquals(8, after.getInt("database.pool.maximum-pool-size"), "v3 新增的鍵");
+        Assertions.assertEquals("LOWEST", after.getString("economy.vault-priority"), "v4 新增的鍵");
+        Assertions.assertEquals("manual", after.getString("database.migration.mode"), "v5 新增的鍵");
+        Assertions.assertFalse(after.contains("progression.mob-xp.ZOMBIE"), "使用者刪掉的鍵不可被補回來");
+        Assertions.assertTrue(after.getComments("database.migration.mode").stream().anyMatch(c -> c.contains("v5 新增")));
+        Settings.load(after, Map.of("FOILA_DB_PASSWORD", "x"));   // 升級後的檔案要能通過驗證
+
+        // 備份與清單
+        Assertions.assertNotNull(r.backup());
+        Assertions.assertArrayEquals(before, Files.readAllBytes(r.backup()), "備份是升級前的原檔");
+        List<String> index = Files.readAllLines(dir.resolve("backups/config/backup-index.tsv"), StandardCharsets.UTF_8);
+        Assertions.assertEquals(String.join("\t", ConfigFileMigrator.INDEX_COLUMNS), index.get(0));
+        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t5\t"));
+        Assertions.assertTrue(index.get(1).contains(BackupIndex.sha256(r.backup())));
+
+        String log = log(dir);
+        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v5"));
+        Assertions.assertTrue(log.contains("v3 ConfigV3DatabasePool：新增 database.pool"));
+        Assertions.assertTrue(log.contains("保留 database.pool.worker-threads = 9"));
+        Assertions.assertTrue(log.contains("備份紀錄："));
+        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v5"));
+
+        // 再跑一次不會再改、不會再備份
+        ConfigFileMigrator.Result again = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
+        Assertions.assertFalse(again.changed());
+        try (Stream<Path> s = Files.list(dir.resolve("backups/config"))) {
+            Assertions.assertEquals(2, s.count(), "一份備份 + 清單");
+        }
+    }
+
+    @Test
+    void v3AndV4FilesUpgrade(@TempDir Path dir) throws Exception {
+        copyResource("history/config-v3-c6b8fb4.yml", dir.resolve("a/config.yml"));
+        copyResource("history/config-v4-614e797.yml", dir.resolve("b/config.yml"));
+        Assertions.assertEquals(List.of("v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration"),
+                migrator(dir.resolve("a")).migrate(ConfigFileSpec.CONFIG, "test").steps());
+        Assertions.assertEquals(List.of("v5 ConfigV5DatabaseMigration"),
+                migrator(dir.resolve("b")).migrate(ConfigFileSpec.CONFIG, "test").steps());
+        for (String sub : List.of("a", "b")) {
+            YamlConfiguration c = YamlConfiguration.loadConfiguration(dir.resolve(sub).resolve("config.yml").toFile());
+            Settings s = Settings.load(c, Map.of("FOILA_DB_PASSWORD", "x"));
+            Assertions.assertEquals(Settings.MigrationMode.MANUAL, s.migration().mode());
+        }
+    }
+
+    @Test
+    void fileWithoutVersionIsTreatedAsV1(@TempDir Path dir) throws Exception {
+        Path cfgFile = dir.resolve("config.yml");
+        Files.writeString(cfgFile, "autosave-seconds: 120\n", StandardCharsets.UTF_8);
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
+        Assertions.assertEquals(1, r.from());
+        Assertions.assertEquals(5, r.to());
+        YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
+        Assertions.assertEquals(120, after.getInt("autosave-seconds"));
+        Assertions.assertEquals(5, after.getInt("config-version"));
+    }
+
+    @Test
+    void skillsFileGetsBaselineVersion(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("skills.yml");
+        copyResource("history/skills-unversioned-614e797.yml", f);
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.SKILLS, "test");
+        Assertions.assertEquals(0, r.from());
+        Assertions.assertEquals(1, r.to());
+        YamlConfiguration after = YamlConfiguration.loadConfiguration(f.toFile());
+        Assertions.assertEquals(1, after.getInt("config-version"));
+        Assertions.assertEquals(6, Settings.loadSkills(after, java.util.Set.of("warrior", "ranger")).all().size());
+    }
+
+    @Test
+    void newerVersionIsRejectedAndFileUntouched(@TempDir Path dir) throws Exception {
+        Path cfgFile = dir.resolve("config.yml");
+        Files.writeString(cfgFile, "config-version: 99\n", StandardCharsets.UTF_8);
+        var ex = Assertions.assertThrows(ConfigMigrationException.class,
+                () -> migrator(dir).migrate(ConfigFileSpec.CONFIG, "test"));
+        Assertions.assertTrue(ex.getMessage().contains("請勿降版"));
+        Assertions.assertEquals("config-version: 99\n", Files.readString(cfgFile));
+        Assertions.assertTrue(log(dir).contains("結束：失敗"));
+    }
+
+    @Test
+    void failingStepLeavesOriginalFileUntouched(@TempDir Path dir) throws Exception {
+        Path cfgFile = dir.resolve("config.yml");
+        Files.writeString(cfgFile, "config-version: 1\nkeep: me\n", StandardCharsets.UTF_8);
+        ConfigMigration boom = new ConfigMigration() {
+            @Override
+            public int version() {
+                return 3;
+            }
+
+            @Override
+            public String description() {
+                return "故意失敗";
+            }
+
+            @Override
+            public void apply(YamlConfiguration cfg, Changes changes) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        ConfigFileSpec spec = new ConfigFileSpec("config.yml", "config-version", 1, List.of(new ConfigV2Baseline(), boom));
+        Assertions.assertThrows(ConfigMigrationException.class, () -> migrator(dir).migrate(spec, "test"));
+        Assertions.assertEquals("config-version: 1\nkeep: me\n", Files.readString(cfgFile), "失敗時不可改原檔");
+        String log = log(dir);
+        Assertions.assertTrue(log.contains("v2 ConfigV2Baseline：標記版本（沒有 config-version 的舊檔，內容不變）：成功"));
+        Assertions.assertTrue(log.contains("：失敗") && log.contains("boom"));
+    }
+
+    @Test
+    void specRejectsNonContiguousSteps() {
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new ConfigFileSpec("x.yml", "config-version", 1, List.of(new ConfigV3DatabasePool())));
+    }
+}

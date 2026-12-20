@@ -36,6 +36,8 @@ class ProfileRepositoryPostgresTest {
                 System.getenv().getOrDefault("FOILA_TEST_DB_USER", "postgres"),
                 System.getenv().getOrDefault("FOILA_TEST_DB_PASSWORD", ""),
                 4, 1, 5000, 10000, 30000, 4));
+        db.migrator().setBackupStore(new dev.foila.rpg.storage.migration.DbBackupStore(
+                java.nio.file.Files.createTempDirectory("foila-db-backup")));
         db.open();
         repo = new ProfileRepository(db);
     }
@@ -92,6 +94,8 @@ class ProfileRepositoryPostgresTest {
                 System.getenv().getOrDefault("FOILA_TEST_DB_USER", "postgres"),
                 System.getenv().getOrDefault("FOILA_TEST_DB_PASSWORD", ""),
                 2, 0, 5000, 10000, 30000, 1));
+        again.migrator().setBackupStore(new dev.foila.rpg.storage.migration.DbBackupStore(
+                java.nio.file.Files.createTempDirectory("foila-db-backup")));
         try {
             again.open();
             int version = again.run(conn -> {

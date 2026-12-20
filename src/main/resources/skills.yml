@@ -6,6 +6,9 @@
 #   requires  前置技能 id（必須同職業，不可循環）
 #   modifiers 屬性修飾；stat 可用基礎屬性（str vit agi dex int luk）或衍生數值（atk、def、crit_rate…）
 #             op 為 add（加法）或 scalar（乘上 1+amount）
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
 skills:
   iron_skin:
     class: warrior

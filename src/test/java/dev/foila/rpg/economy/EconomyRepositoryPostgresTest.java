@@ -33,6 +33,8 @@ class EconomyRepositoryPostgresTest {
                 System.getenv().getOrDefault("FOILA_TEST_DB_USER", "postgres"),
                 System.getenv().getOrDefault("FOILA_TEST_DB_PASSWORD", ""),
                 4, 1, 5000, 10000, 30000, 4));
+        db.migrator().setBackupStore(new dev.foila.rpg.storage.migration.DbBackupStore(
+                java.nio.file.Files.createTempDirectory("foila-db-backup")));
         db.open();
         repo = new EconomyRepository(db);
     }

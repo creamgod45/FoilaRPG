@@ -11,10 +11,17 @@ commands:
     description: FoilaRPG 指令（status、class、attr、skills、unlock、boss、bench）
     usage: /foila <status|class|attr|skills|unlock|boss|bench>
     permission: foila.use
+  foiladb:
+    description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
+    usage: /foiladb <status|list|verify|backups|migrate|rollback>
+    permission: foila.admin.db
 permissions:
   foila.use:
     description: 使用玩家指令
     default: true
   foila.admin:
     description: Boss 與壓測等管理指令
+    default: op
+  foila.admin.db:
+    description: 資料庫遷移、回退與備份查詢
     default: op

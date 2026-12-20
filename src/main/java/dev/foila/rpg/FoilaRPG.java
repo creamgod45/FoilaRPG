@@ -2,6 +2,15 @@ package dev.foila.rpg;
 
 import dev.foila.rpg.boss.BossService;
 import dev.foila.rpg.command.FoilaCommand;
+import dev.foila.rpg.command.DbCommand;
+import dev.foila.rpg.config.migration.ConfigFileMigrator;
+import dev.foila.rpg.config.migration.ConfigFileSpec;
+import dev.foila.rpg.migration.FileMigrationLog;
+import dev.foila.rpg.storage.migration.DbBackupStore;
+import dev.foila.rpg.storage.migration.Migration;
+import dev.foila.rpg.storage.migration.SchemaMigrator;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
@@ -23,12 +32,12 @@ import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,8 +46,20 @@ import java.util.stream.Collectors;
 /**
  * 荒野冒險核心 RPG 外掛（Folia 26.3）。
  *
- * <p>啟動流程：設定版本遷移 → 讀取並驗證設定與技能樹 → 開啟資料庫 → 建立服務與監聽器。
- * 任何設定錯誤都會停用插件，不會以錯誤數值上線。
+ * <p>啟動流程：設定檔版本遷移（config.yml、skills.yml）→ 讀取並驗證設定與技能樹 → 建立資料庫連線池 →
+ * 資料庫版本處理 → 啟用服務，或進入維護模式。任何設定錯誤都會停用插件，不會以錯誤數值上線。
+ *
+ * <h2>資料庫版本處理（database.migration）</h2>
+ * <ul>
+ *   <li>{@code maintenance: true}：不遷移、不啟用服務，直接進入維護模式（供回退等作業）。</li>
+ *   <li>{@code mode: auto}：升級到最新版本（先備份）並驗證結構；任何失敗都停用插件。</li>
+ *   <li>{@code mode: manual}（預設）：只做檢查。已是最新版且結構驗證通過才啟用服務；有待執行的步驟、
+ *       版本表檢查不通過或結構驗證失敗時進入維護模式，由 /foiladb 處理。</li>
+ * </ul>
+ * 維護模式下 RPG 與經濟功能（監聽器、/foila、EconomyBridge、Vault 提供者、自動存檔）全部停用，
+ * 只有 /foiladb 可用；手動升級到最新版並通過結構驗證後自動啟用服務，不需重啟。
+ *
+ * <p>紀錄與備份都在插件資料夾內：logs/migration.log、logs/config-migration.log、backups/db/、backups/config/。
  */
 public final class FoilaRPG extends JavaPlugin {
 
@@ -48,62 +69,138 @@ public final class FoilaRPG extends JavaPlugin {
     private Settings settings;
     private EconomyService economy;
     private ScheduledExecutorService economyRetry;
+    private RpgClass.Registry classes;
+    private SkillTree skills;
+    private final AtomicBoolean servicesStarted = new AtomicBoolean();
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         saveResourceIfMissing("skills.yml");
-        migrateConfigIfNeeded();
+        Path data = getDataFolder().toPath();
+        Path logs = data.resolve("logs");
 
         try {
+            new ConfigFileMigrator(data, new FileMigrationLog(logs.resolve("config-migration.log"), getLogger()))
+                    .migrateAll(ConfigFileSpec.all(), "自動（啟動）");
+            reloadConfig();
+
             settings = Settings.load(getConfig(), System.getenv());
-            RpgClass.Registry classes = new RpgClass.Registry(settings.classes());
+            classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
-            SkillTree skills = Settings.loadSkills(
+            skills = Settings.loadSkills(
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds);
 
             database = new Database(settings.db());
-            database.open();
+            SchemaMigrator migrator = database.migrator();
+            migrator.setLog(new FileMigrationLog(logs.resolve("migration.log"), getLogger()));
+            migrator.setBackupStore(new DbBackupStore(data.resolve("backups").resolve("db")));
 
-            economyRetry = Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "FoilaRPG-Economy-Retry");
-                t.setDaemon(true);
-                return t;
+            DbCommand dbCmd = new DbCommand(database, getLogger(), servicesStarted::get, this::requestStartServices);
+            getCommand("foiladb").setExecutor(dbCmd);
+            getCommand("foiladb").setTabCompleter(dbCmd);
+            getCommand("foila").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("FoilaRPG 維護模式中（資料庫需要遷移或正在維護），請聯絡管理員。",
+                        NamedTextColor.RED));
+                return true;
             });
-            economy = new EconomyService(new EconomyRepository(database), economyRetry,
-                    EconomyService.DEFAULT_RETRY_MS, settings.economy().startingBalanceCents(), getLogger());
-            getServer().getServicesManager().register(EconomyBridge.class, economy, this, ServicePriority.Normal);
-            registerVaultEconomy();
 
-            AttributeApplier applier = new AttributeApplier(this);
-            profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
-            boss = new BossService(this, settings.boss(), profiles, applier);
-
-            getServer().getPluginManager().registerEvents(new PlayerListener(profiles, economy, getLogger()), this);
-            getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings), this);
-
-            FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
-            getCommand("foila").setExecutor(cmd);
-            getCommand("foila").setTabCompleter(cmd);
-
-            long period = settings.autosaveSeconds() * 20L;
-            Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> profiles.saveAll(), period, period);
-
-            // 重新載入（/reload）時，線上玩家需要立即載入資料
-            for (Player p : Bukkit.getOnlinePlayers()) {
-                profiles.load(p.getUniqueId(), p.getName())
-                        .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
-                        .exceptionally(ex -> {
-                            getLogger().log(java.util.logging.Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
-                            return null;
-                        });
-                economy.load(p.getUniqueId());
+            Settings.MigrationSettings mig = settings.migration();
+            if (mig.maintenance()) {
+                enterMaintenance(List.of("config.yml 的 database.migration.maintenance 為 true"));
+                return;
             }
-            getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
+            if (mig.mode() == Settings.MigrationMode.AUTO) {
+                database.open();
+                startServices();
+                return;
+            }
+            SchemaMigrator.StartupCheck check = database.run(conn -> migrator.startupCheck(conn, "手動模式（啟動檢查）"))
+                    .get(30, TimeUnit.SECONDS);
+            if (check.ready()) {
+                startServices();
+                return;
+            }
+            List<String> reasons = new ArrayList<>();
+            SchemaMigrator.Status s = check.status();
+            s.problems().forEach(p -> reasons.add("版本表檢查不通過：" + p));
+            if (s.problems().isEmpty() && !s.pending().isEmpty()) {
+                reasons.add("資料庫 v" + s.current() + "，有 " + s.pending().size() + " 個待執行的步驟："
+                        + String.join("、", s.pending().stream().map(Migration::toString).toList()));
+            }
+            if (check.verifyProblems() != null) {
+                check.verifyProblems().forEach(p -> reasons.add("結構驗證失敗：" + p));
+            }
+            enterMaintenance(reasons);
         } catch (Exception ex) {
-            getLogger().severe("FoilaRPG 啟動失敗，插件已停用：" + ex.getMessage());
+            Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+            getLogger().severe("FoilaRPG 啟動失敗，插件已停用：" + cause.getMessage());
             getServer().getPluginManager().disablePlugin(this);
         }
+    }
+
+    private void enterMaintenance(List<String> reasons) {
+        getLogger().severe("FoilaRPG 進入維護模式：RPG 與經濟功能停用，只有 /foiladb 可用。原因：");
+        reasons.forEach(r -> getLogger().severe("  - " + r));
+        getLogger().severe("請用 /foiladb status 查看、/foiladb migrate --dry-run 預覽、/foiladb migrate 執行；"
+                + "紀錄見 " + getDataFolder().toPath().resolve("logs").resolve("migration.log"));
+    }
+
+    /** 由 /foiladb 在升到最新版並通過結構驗證後呼叫（任何執行緒）。maintenance 設定為 true 時不啟用。 */
+    private void requestStartServices() {
+        if (settings.migration().maintenance()) {
+            getLogger().info("資料庫已是最新版本，但 database.migration.maintenance 為 true，維持維護模式（改回 false 後重啟）");
+            return;
+        }
+        Bukkit.getGlobalRegionScheduler().execute(this, () -> {
+            try {
+                startServices();
+            } catch (RuntimeException ex) {
+                getLogger().log(java.util.logging.Level.SEVERE, "啟用 RPG 與經濟服務失敗", ex);
+            }
+        });
+    }
+
+    /** 建立服務與監聽器。只會執行一次；在啟動時或全域區域執行緒上呼叫。 */
+    private void startServices() {
+        if (!servicesStarted.compareAndSet(false, true)) {
+            return;
+        }
+        economyRetry = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "FoilaRPG-Economy-Retry");
+            t.setDaemon(true);
+            return t;
+        });
+        economy = new EconomyService(new EconomyRepository(database), economyRetry,
+                EconomyService.DEFAULT_RETRY_MS, settings.economy().startingBalanceCents(), getLogger());
+        getServer().getServicesManager().register(EconomyBridge.class, economy, this, ServicePriority.Normal);
+        registerVaultEconomy();
+
+        AttributeApplier applier = new AttributeApplier(this);
+        profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
+        boss = new BossService(this, settings.boss(), profiles, applier);
+
+        getServer().getPluginManager().registerEvents(new PlayerListener(profiles, economy, getLogger()), this);
+        getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings), this);
+
+        FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
+        getCommand("foila").setExecutor(cmd);
+        getCommand("foila").setTabCompleter(cmd);
+
+        long period = settings.autosaveSeconds() * 20L;
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> profiles.saveAll(), period, period);
+
+        // 重新載入（/reload）或維護模式結束時，線上玩家需要立即載入資料
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            profiles.load(p.getUniqueId(), p.getName())
+                    .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
+                    .exceptionally(ex -> {
+                        getLogger().log(java.util.logging.Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
+                        return null;
+                    });
+            economy.load(p.getUniqueId());
+        }
+        getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
     }
 
     @Override
@@ -159,36 +256,5 @@ public final class FoilaRPG extends JavaPlugin {
         if (!new File(getDataFolder(), name).exists()) {
             saveResource(name, false);
         }
-    }
-
-    /**
-     * 設定檔版本遷移：版本低於目前版本時，先把舊檔備份為 config.yml.bak-版本-時間，
-     * 再補上新版本新增的預設鍵（既有數值保留）。
-     */
-    private void migrateConfigIfNeeded() {
-        int current = getConfig().getInt("config-version", 1);
-        if (current >= Settings.CONFIG_VERSION) {
-            return;
-        }
-        File cfgFile = new File(getDataFolder(), "config.yml");
-        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        File backup = new File(getDataFolder(), "config.yml.bak-v" + current + "-" + stamp);
-        try {
-            Files.copy(cfgFile.toPath(), backup.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
-        } catch (IOException ex) {
-            getLogger().warning("無法備份舊設定檔：" + ex.getMessage());
-        }
-        try (var in = getResource("config.yml")) {
-            if (in != null) {
-                getConfig().setDefaults(YamlConfiguration.loadConfiguration(
-                        new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)));
-            }
-        } catch (IOException ex) {
-            getLogger().warning("無法讀取內建預設設定：" + ex.getMessage());
-        }
-        getConfig().options().copyDefaults(true);
-        getConfig().set("config-version", Settings.CONFIG_VERSION);
-        saveConfig();
-        getLogger().info("設定檔已從 v" + current + " 遷移到 v" + Settings.CONFIG_VERSION + "，舊檔備份於 " + backup.getName());
     }
 }

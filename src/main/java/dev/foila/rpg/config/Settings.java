@@ -36,8 +36,26 @@ public record Settings(
         List<RpgClass> classes,
         Formulas formulas,
         BossSettings boss,
-        EconomySettings economy
+        EconomySettings economy,
+        MigrationSettings migration
 ) {
+
+    /** 資料庫結構遷移模式。 */
+    public enum MigrationMode {
+        /** 啟動時不自動遷移，由 /foiladb 指令手動執行（預設）。 */
+        MANUAL,
+        /** 啟動時自動升級到最新版本。 */
+        AUTO
+    }
+
+    /**
+     * 資料庫遷移設定。
+     *
+     * @param mode        遷移模式
+     * @param maintenance 啟動時一律進入維護模式（不自動遷移、不啟用 RPG 與經濟功能）
+     */
+    public record MigrationSettings(MigrationMode mode, boolean maintenance) {
+    }
 
     /**
      * 資料庫連線設定。密碼可留空，改由環境變數 FOILA_DB_PASSWORD 提供。
@@ -83,7 +101,8 @@ public record Settings(
     ) {
     }
 
-    public static final int CONFIG_VERSION = 4;
+    /** config.yml 目前的版本；遷移步驟在 {@code config.migration.ConfigFileSpec#CONFIG}。 */
+    public static final int CONFIG_VERSION = dev.foila.rpg.config.migration.ConfigFileSpec.CONFIG.latest();
 
     public static Settings load(FileConfiguration cfg, Map<String, String> env) {
         List<String> problems = new ArrayList<>();
@@ -161,6 +180,15 @@ public record Settings(
         BossSettings boss = loadBoss(cfg, problems);
         EconomySettings economy = loadEconomy(cfg, problems);
 
+        String modeRaw = cfg.getString("database.migration.mode", "manual");
+        MigrationMode mode = null;
+        try {
+            mode = MigrationMode.valueOf(String.valueOf(modeRaw).trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            problems.add("database.migration.mode 必須是 manual 或 auto");
+        }
+        boolean maintenance = cfg.getBoolean("database.migration.maintenance", false);
+
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException(String.join("；", problems));
         }
@@ -168,7 +196,7 @@ public record Settings(
                 new DbSettings(url, user, pw, maxPool, minIdle, connTimeout, idleTimeout, maxLifetime, workers),
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
-                List.copyOf(classes), formulas, boss, economy);
+                List.copyOf(classes), formulas, boss, economy, new MigrationSettings(mode, maintenance));
     }
 
     private static EconomySettings loadEconomy(FileConfiguration cfg, List<String> problems) {
