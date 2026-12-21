@@ -31,6 +31,8 @@ class ConfigDefaultsTest {
         Assertions.assertEquals(2, db.minIdle());
         Assertions.assertEquals(5000L, db.connectionTimeoutMs());
         Assertions.assertEquals(4, db.workerThreads());
+        Assertions.assertEquals(10000L, db.statementTimeoutMs());
+        Assertions.assertEquals(0.4, s.formulas().combat().maxEvadeChance(), 1e-9);
         Assertions.assertEquals(60, s.levelCap());
         Assertions.assertEquals(Settings.CONFIG_VERSION,
                 resource("config.yml").getInt("config-version"));
@@ -91,5 +93,20 @@ class ConfigDefaultsTest {
                 () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
         Assertions.assertTrue(ex.getMessage().contains("maximum-pool-size"), ex.getMessage());
         Assertions.assertTrue(ex.getMessage().contains("minimum-idle"), ex.getMessage());
+    }
+
+    @Test
+    void badStatementTimeoutAndEvadeCapAreRejected() throws Exception {
+        YamlConfiguration cfg = resource("config.yml");
+        cfg.set("database.pool.statement-timeout-ms", 50);
+        cfg.set("combat.max-evade-chance", 1.5);
+        var ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
+        Assertions.assertTrue(ex.getMessage().contains("statement-timeout-ms"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("max-evade-chance"), ex.getMessage());
+
+        YamlConfiguration off = resource("config.yml");
+        off.set("database.pool.statement-timeout-ms", 0);
+        Assertions.assertEquals(0L, Settings.load(off, Map.of("FOILA_DB_PASSWORD", "test-only")).db().statementTimeoutMs());
     }
 }

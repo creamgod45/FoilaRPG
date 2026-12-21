@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 5）
+# FoilaRPG 設定（config-version 6）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 5
+config-version: 6
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -19,6 +19,9 @@ database:
     max-lifetime-ms: 1800000
     # 執行資料庫工作的獨立執行緒數（不使用區域 tick 執行緒）
     worker-threads: 4
+    # 單一 SQL 的逾時（毫秒），超過就取消並回報失敗，避免資料庫卡住時工作執行緒被佔滿。
+    # 0 = 不限制。資料庫遷移、回退與備份不受此限制。
+    statement-timeout-ms: 10000
   migration:
     # 資料庫結構遷移模式：
     #   manual（預設）：啟動時不自動遷移；有待執行的步驟時插件進入維護模式（RPG 與經濟功能停用），
@@ -90,6 +93,9 @@ combat:
   # 命中機率 = 命中 ÷ (命中 + 迴避)，夾在下列範圍內
   min-hit-chance: 0.05
   max-hit-chance: 0.95
+  # 迴避（閃避）機率上限：不論迴避多高，最多閃掉這個比例的攻擊。
+  # 實際命中下限 = max(min-hit-chance, 1 - max-evade-chance)
+  max-evade-chance: 0.4
   # 怪物（非玩家）的預設數值
   mob-accuracy: 40
   mob-evasion: 0

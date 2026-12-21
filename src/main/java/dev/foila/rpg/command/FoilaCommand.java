@@ -211,8 +211,15 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             String line = String.format(Locale.ROOT,
                     "壓測完成：%d 人，總耗時 %.2f ms，每次重算 %.1f ns",
                     r.players(), r.millis(), r.nanosPerRecalc());
+            // 一律寫進伺服器 log：從 RCON 送出的指令在這時已經回應完畢，訊息傳不回 RCON，
+            // 壓測腳本（scripts/stress/foila_stress.py）是從 logs/latest.log 讀這一行
+            var plugin = Bukkit.getPluginManager().getPlugin("FoilaRPG");
+            if (plugin == null) {
+                return;
+            }
+            plugin.getLogger().info(line);
             // 回報改由全域執行緒送出，避免從非伺服器執行緒操作送訊息
-            Bukkit.getGlobalRegionScheduler().execute(Bukkit.getPluginManager().getPlugin("FoilaRPG"),
+            Bukkit.getGlobalRegionScheduler().execute(plugin,
                     () -> sender.sendMessage(Component.text(line, NamedTextColor.GREEN)));
         }, "FoilaRPG-Bench");
         t.setDaemon(true);

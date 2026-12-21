@@ -3,6 +3,7 @@ package dev.foila.rpg.listener;
 import dev.foila.rpg.boss.BossService;
 import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.Combat;
+import dev.foila.rpg.core.DamageKind;
 import dev.foila.rpg.core.Formulas;
 import dev.foila.rpg.core.StatCalculator;
 import dev.foila.rpg.service.ProfileService;
@@ -23,6 +24,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>傷害由 {@link Combat#resolve} 結算：命中判定（命中 vs 迴避）、暴擊、增傷與減傷。
  * 物防由 Minecraft 原生護甲處理（DEF 已寫入護甲基礎值），不在這裡重複計算。
  * 怪物（非玩家）使用設定檔中的預設數值。
+ *
+ * <p>處理方式由 {@link Combat#plan} 決定：怪打怪不介入；爆炸、魔法等非攻擊傷害不擲迴避與暴擊，
+ * 打到玩家時只套用減傷。
  */
 public final class CombatListener implements Listener {
 
@@ -46,14 +50,25 @@ public final class CombatListener implements Listener {
         Formulas.CombatRules rules = formulas.combat();
 
         Player attackerPlayer = attackingPlayer(event);
-        Combat.Actor attacker = attackerPlayer == null ? Combat.Actor.mob(rules)
-                : profiles.derived(attackerPlayer.getUniqueId()).map(Combat.Actor::of)
-                .orElse(Combat.Actor.of(StatCalculator.empty(formulas)));
+        DamageKind kind = DamageKind.fromCause(event.getCause().name());
+        Combat.Plan plan = Combat.plan(attackerPlayer != null, victim instanceof Player, kind);
+        if (plan == Combat.Plan.VANILLA) {
+            return;
+        }
 
         Combat.Actor defender = victim instanceof Player p
                 ? profiles.derived(p.getUniqueId()).map(Combat.Actor::of)
                 .orElse(Combat.Actor.of(StatCalculator.empty(formulas)))
                 : Combat.Actor.mob(rules);
+
+        if (plan == Combat.Plan.REDUCTION_ONLY) {
+            event.setDamage(Combat.reduceOnly(defender, event.getDamage()));
+            return;
+        }
+
+        Combat.Actor attacker = attackerPlayer == null ? Combat.Actor.mob(rules)
+                : profiles.derived(attackerPlayer.getUniqueId()).map(Combat.Actor::of)
+                .orElse(Combat.Actor.of(StatCalculator.empty(formulas)));
 
         boolean ranged = event.getDamager() instanceof Projectile;
         ThreadLocalRandom rnd = ThreadLocalRandom.current();

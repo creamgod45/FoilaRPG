@@ -70,8 +70,18 @@ public record Settings(
             long connectionTimeoutMs,
             long idleTimeoutMs,
             long maxLifetimeMs,
-            int workerThreads
+            int workerThreads,
+            long statementTimeoutMs
     ) {
+        /** 預設的單一 SQL 逾時（config.yml 的 database.pool.statement-timeout-ms）。 */
+        public static final long DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
+
+        /** 沒有指定 SQL 逾時的舊呼叫端與測試使用預設值。 */
+        public DbSettings(String url, String username, String password, int maxPoolSize, int minIdle,
+                          long connectionTimeoutMs, long idleTimeoutMs, long maxLifetimeMs, int workerThreads) {
+            this(url, username, password, maxPoolSize, minIdle, connectionTimeoutMs, idleTimeoutMs, maxLifetimeMs,
+                    workerThreads, DEFAULT_STATEMENT_TIMEOUT_MS);
+        }
     }
 
     /** Boss 設定。 */
@@ -129,6 +139,8 @@ public record Settings(
         long idleTimeout = cfg.getLong("database.pool.idle-timeout-ms", 600000);
         long maxLifetime = cfg.getLong("database.pool.max-lifetime-ms", 1800000);
         int workers = cfg.getInt("database.pool.worker-threads", 4);
+        long statementTimeout = cfg.getLong("database.pool.statement-timeout-ms",
+                DbSettings.DEFAULT_STATEMENT_TIMEOUT_MS);
         if (maxPool < 1 || maxPool > 100) {
             problems.add("database.pool.maximum-pool-size 必須介於 1 與 100 之間");
         }
@@ -143,6 +155,9 @@ public record Settings(
         }
         if (workers < 1 || workers > 32) {
             problems.add("database.pool.worker-threads 必須介於 1 與 32 之間");
+        }
+        if (statementTimeout != 0 && (statementTimeout < 1000 || statementTimeout > 600_000)) {
+            problems.add("database.pool.statement-timeout-ms 必須是 0（不限制）或介於 1000 與 600000 之間");
         }
 
         int levelCap = cfg.getInt("progression.level-cap", 60);
@@ -193,7 +208,8 @@ public record Settings(
             throw new IllegalArgumentException(String.join("；", problems));
         }
         return new Settings(
-                new DbSettings(url, user, pw, maxPool, minIdle, connTimeout, idleTimeout, maxLifetime, workers),
+                new DbSettings(url, user, pw, maxPool, minIdle, connTimeout, idleTimeout, maxLifetime, workers,
+                        statementTimeout),
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
                 List.copyOf(classes), formulas, boss, economy, new MigrationSettings(mode, maintenance));
@@ -294,7 +310,8 @@ public record Settings(
                         cb.getDouble("mob-evasion", 0),
                         cb.getDouble("mob-crit-rate", 0.05),
                         cb.getDouble("mob-crit-damage", 1.5),
-                        cb.getDouble("aggro-per-damage", 1.0));
+                        cb.getDouble("aggro-per-damage", 1.0),
+                        cb.getDouble("max-evade-chance", Formulas.CombatRules.DEFAULT_MAX_EVADE_CHANCE));
             } catch (IllegalArgumentException ex) {
                 problems.add(ex.getMessage());
             }

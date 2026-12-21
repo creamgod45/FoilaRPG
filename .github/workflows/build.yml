@@ -1,0 +1,160 @@
+name: 編譯、測試、打包
+
+# 每次推送都會編譯並跑全部測試（含 PostgreSQL）。
+# 推送到 main 以外的分支、或手動執行時，會再建立一個預先發行版（pre-release）並附上插件 jar：
+#   - 預設是「草稿」：只有對這個 repo 有寫入權限的人看得到，不會公開。
+#   - 手動執行時勾選「publish」才會直接公開。
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '直接公開這個預先發行版（不勾選＝草稿，只有你看得到）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUNIT_PLATFORM: '1.10.1'
+  JUNIT_JUPITER: '5.10.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: foila-ci
+          POSTGRES_DB: foila_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      FOILA_TEST_DB_URL: jdbc:postgresql://localhost:5432/foila_test
+      FOILA_TEST_DB_USER: postgres
+      FOILA_TEST_DB_PASSWORD: foila-ci
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 壓測腳本測試
+        run: python -I -m unittest discover -s scripts/stress -v
+
+      - name: 編譯（主程式與測試）
+        run: |
+          set -o pipefail
+          mvn -B -ntp test-compile 2>&1 | tee "$RUNNER_TEMP/compile.log"
+
+      - name: 準備測試執行器（JUnit Platform Launcher）
+        run: |
+          mvn -B -ntp -q dependency:build-classpath -Dmdep.includeScope=test -Dmdep.outputFile=target/test-cp.txt
+          for a in "org.junit.platform:junit-platform-launcher:${JUNIT_PLATFORM}" \
+                   "org.junit.platform:junit-platform-engine:${JUNIT_PLATFORM}" \
+                   "org.junit.jupiter:junit-jupiter-engine:${JUNIT_JUPITER}"; do
+            mvn -B -ntp -q dependency:copy -Dartifact="$a" -DoutputDirectory=target/junit
+          done
+
+      - name: 執行測試（tools/RunTests.java，含 PostgreSQL 測試）
+        run: |
+          set -o pipefail
+          java -cp "target/test-classes:target/classes:$(cat target/test-cp.txt):target/junit/*" \
+            tools/RunTests.java dev.foila.rpg 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          {
+            echo '### 測試結果'
+            echo '```'
+            grep -E 'tests (found|successful|failed|aborted|skipped)' "$RUNNER_TEMP/tests.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 打包插件 jar
+        run: mvn -B -ntp -DskipTests package
+
+      - name: 版本號
+        id: version
+        run: echo "version=$(mvn -B -ntp -q -DforceStdout help:evaluate -Dexpression=project.version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FoilaRPG-jar
+          path: target/FoilaRPG-*.jar
+          if-no-files-found: error
+
+      - name: 失敗摘要
+        if: failure()
+        run: |
+          {
+            grep -hE '^\[ERROR\]' "$RUNNER_TEMP/compile.log" 2>/dev/null | head -40 || true
+            grep -hE 'tests (found|successful|failed|aborted)|MethodSource|=>|Exception|expected' "$RUNNER_TEMP/tests.log" 2>/dev/null | head -60 || true
+          } > "$RUNNER_TEMP/failure.txt"
+          { echo '### 失敗摘要'; echo '```'; cat "$RUNNER_TEMP/failure.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          msg=$(sed -e 's/%/%25/g' -e 's/\r//g' "$RUNNER_TEMP/failure.txt" | awk '{printf "%s%%0A", $0}')
+          echo "::error title=編譯或測試失敗::${msg}"
+
+  release:
+    needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref != 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FoilaRPG-jar
+          path: dist
+
+      - name: 建立預先發行版
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PUBLISH: ${{ github.event.inputs.publish == 'true' }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          short="${GITHUB_SHA::7}"
+          tag="v${VERSION}-${short}"
+          jar="dist/FoilaRPG-${VERSION}-${short}.jar"
+          mv "dist/FoilaRPG-${VERSION}.jar" "$jar"
+          notes="測試版：${BRANCH} 分支的 ${short}。只在測試伺服器使用。
+          需要 Folia 26.3 與 PostgreSQL；config.yml 會在啟動時自動升級（會先備份）。
+          資料庫結構遷移預設為手動模式：啟動後用 /foiladb status、/foiladb migrate。"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$jar" --clobber
+          else
+            flags=(--prerelease --target "$GITHUB_SHA" --title "FoilaRPG ${VERSION} (${short})" --notes "$notes")
+            if [ "$PUBLISH" != "true" ]; then
+              flags+=(--draft)
+            fi
+            gh release create "$tag" "$jar" "${flags[@]}"
+          fi
+          {
+            echo "### 預先發行版 ${tag}"
+            if [ "$PUBLISH" = "true" ]; then echo '已公開。'; else echo '草稿：只有對這個 repo 有寫入權限的人看得到。'; fi
+          } >> "$GITHUB_STEP_SUMMARY"

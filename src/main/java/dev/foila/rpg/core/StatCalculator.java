@@ -13,6 +13,7 @@ import java.util.UUID;
  *   <li>基礎屬性 = 職業起始值 + 職業成長 × (等級-1) + 玩家分配點數 + 技能的基礎屬性加成（ADD，再 SCALAR）</li>
  *   <li>衍生數值 = 公式(基礎屬性)</li>
  *   <li>衍生數值的技能加成：先加總 ADD，再乘上 SCALAR 總和</li>
+ *   <li>最後夾在公式的 min／max 之間（技能加成不能突破上限）</li>
  * </ol>
  */
 public final class StatCalculator {
@@ -74,9 +75,11 @@ public final class StatCalculator {
 
         Map<DerivedStat, Double> derived = new EnumMap<>(DerivedStat.class);
         for (DerivedStat d : DerivedStat.values()) {
-            double value = formulas.get(d).evaluate(primary);
+            Formulas.Derived formula = formulas.get(d);
+            double value = formula.evaluate(primary);
             value = (value + addDerived.getOrDefault(d, 0.0)) * (1.0 + scalarDerived.getOrDefault(d, 0.0));
-            derived.put(d, value);
+            // 技能加成之後再夾一次：上限（例如暴擊率 0.75、減傷 0.8）對技能加成同樣有效
+            derived.put(d, formula.clamp(value));
         }
         return new Result(primary, derived);
     }

@@ -104,7 +104,7 @@ public final class DbCommand implements CommandExecutor, TabCompleter {
             send(sender, List.of("已有遷移或回退正在執行，請稍候"), NamedTextColor.RED);
             return;
         }
-        CompletableFuture<List<String>> f = db.run(conn -> {
+        CompletableFuture<List<String>> f = db.runMaintenance(conn -> {
             SchemaMigrator.MigrateOutcome out = m.migrate(conn, req, actor);
             if (req.dryRun()) {
                 List<String> lines = new ArrayList<>(List.of("[dry run] 不會寫入資料庫："));
@@ -180,7 +180,7 @@ public final class DbCommand implements CommandExecutor, TabCompleter {
         String r = restore;
         boolean c = confirm;
         boolean d = dryRun;
-        CompletableFuture<List<String>> f = db.run(conn -> {
+        CompletableFuture<List<String>> f = db.runMaintenance(conn -> {
             SchemaMigrator.RollbackOutcome out = m.rollback(conn, t, c, d, r, actor);
             if (d) {
                 List<String> lines = new ArrayList<>(List.of("[dry run] 不會寫入資料庫："));

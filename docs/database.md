@@ -60,6 +60,18 @@ database:
 - **維護模式下停用的項目**：監聽器、`/foila`、`EconomyBridge`、Vault 經濟提供者、自動存檔。只有 `/foiladb` 可用。
 - **讀寫限制**：會寫入資料庫的 `/foiladb migrate`、`/foiladb rollback` 只能在維護模式下執行（`--dry-run` 不受限）。
 
+### SQL 逾時
+
+```yaml
+database:
+  pool:
+    statement-timeout-ms: 10000   # 0 = 不限制；否則 1000–600000
+```
+
+- 每條連線建立時設定 PostgreSQL 的 `statement_timeout`，超時的 SQL 由伺服器取消（SQLState `57014`），工作的 future 以失敗結束。
+- 同時設定 JDBC 的 `socketTimeout` = 逾時 + 30 秒，處理資料庫完全沒有回應（斷線、卡死）的情況。
+- 結構遷移、回退與備份走 `Database.runMaintenance`，暫時不受這兩個逾時限制，結束後恢復預設再歸還連線池。
+
 ## 指令（權限 `foila.admin.db`，預設 OP）
 
 | 指令 | 用途 |
@@ -149,6 +161,7 @@ database:
 | config.yml | v3 | `ConfigV3DatabasePool` | `database.pool.*` |
 | config.yml | v4 | `ConfigV4Economy` | `economy.*` |
 | config.yml | v5 | `ConfigV5DatabaseMigration` | `database.migration.*` |
+| config.yml | v6 | `ConfigV6CombatAndDbTimeout` | `combat.max-evade-chance`、`database.pool.statement-timeout-ms` |
 | skills.yml | v1 | `SkillsV1Baseline` | 只標記版本 |
 
 - **讀檔方式：** 啟動時直接讀檔，不套用 jar 內的預設值。舊做法會套用預設值，導致缺少的版本號被當成最新版。

@@ -52,15 +52,18 @@ class ConfigFileMigratorTest {
 
         Assertions.assertEquals(2, r.from());
         Assertions.assertEquals(Settings.CONFIG_VERSION, r.to());
-        Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration"), r.steps());
+        Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration",
+                "v6 ConfigV6CombatAndDbTimeout"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(5, after.getInt("config-version"));
+        Assertions.assertEquals(6, after.getInt("config-version"));
         Assertions.assertEquals(80, after.getInt("progression.level-cap"), "使用者的值要保留");
         Assertions.assertEquals("custom_user", after.getString("database.username"));
         Assertions.assertEquals(9, after.getInt("database.pool.worker-threads"), "已存在的鍵不可被預設值覆蓋");
         Assertions.assertEquals(8, after.getInt("database.pool.maximum-pool-size"), "v3 新增的鍵");
         Assertions.assertEquals("LOWEST", after.getString("economy.vault-priority"), "v4 新增的鍵");
         Assertions.assertEquals("manual", after.getString("database.migration.mode"), "v5 新增的鍵");
+        Assertions.assertEquals(0.4, after.getDouble("combat.max-evade-chance"), 1e-9, "v6 新增的鍵");
+        Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"), "v6 新增的鍵");
         Assertions.assertFalse(after.contains("progression.mob-xp.ZOMBIE"), "使用者刪掉的鍵不可被補回來");
         Assertions.assertTrue(after.getComments("database.migration.mode").stream().anyMatch(c -> c.contains("v5 新增")));
         Settings.load(after, Map.of("FOILA_DB_PASSWORD", "x"));   // 升級後的檔案要能通過驗證
@@ -70,15 +73,15 @@ class ConfigFileMigratorTest {
         Assertions.assertArrayEquals(before, Files.readAllBytes(r.backup()), "備份是升級前的原檔");
         List<String> index = Files.readAllLines(dir.resolve("backups/config/backup-index.tsv"), StandardCharsets.UTF_8);
         Assertions.assertEquals(String.join("\t", ConfigFileMigrator.INDEX_COLUMNS), index.get(0));
-        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t5\t"));
+        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t6\t"));
         Assertions.assertTrue(index.get(1).contains(BackupIndex.sha256(r.backup())));
 
         String log = log(dir);
-        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v5"));
+        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v6"));
         Assertions.assertTrue(log.contains("v3 ConfigV3DatabasePool：新增 database.pool"));
         Assertions.assertTrue(log.contains("保留 database.pool.worker-threads = 9"));
         Assertions.assertTrue(log.contains("備份紀錄："));
-        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v5"));
+        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v6"));
 
         // 再跑一次不會再改、不會再備份
         ConfigFileMigrator.Result again = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
@@ -92,9 +95,9 @@ class ConfigFileMigratorTest {
     void v3AndV4FilesUpgrade(@TempDir Path dir) throws Exception {
         copyResource("history/config-v3-c6b8fb4.yml", dir.resolve("a/config.yml"));
         copyResource("history/config-v4-614e797.yml", dir.resolve("b/config.yml"));
-        Assertions.assertEquals(List.of("v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration"),
+        Assertions.assertEquals(List.of("v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout"),
                 migrator(dir.resolve("a")).migrate(ConfigFileSpec.CONFIG, "test").steps());
-        Assertions.assertEquals(List.of("v5 ConfigV5DatabaseMigration"),
+        Assertions.assertEquals(List.of("v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout"),
                 migrator(dir.resolve("b")).migrate(ConfigFileSpec.CONFIG, "test").steps());
         for (String sub : List.of("a", "b")) {
             YamlConfiguration c = YamlConfiguration.loadConfiguration(dir.resolve(sub).resolve("config.yml").toFile());
@@ -104,15 +107,35 @@ class ConfigFileMigratorTest {
     }
 
     @Test
+    void v5FileGetsEvadeCapAndStatementTimeout(@TempDir Path dir) throws Exception {
+        Path cfgFile = dir.resolve("config.yml");
+        copyResource("history/config-v5-5f475e8.yml", cfgFile);
+        YamlConfiguration user = YamlConfiguration.loadConfiguration(cfgFile.toFile());
+        user.set("combat.min-hit-chance", 0.1);   // 使用者改過的值
+        user.save(cfgFile.toFile());
+
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
+        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout"), r.steps());
+        YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
+        Assertions.assertEquals(6, after.getInt("config-version"));
+        Assertions.assertEquals(0.1, after.getDouble("combat.min-hit-chance"), 1e-9, "使用者的值要保留");
+        Assertions.assertEquals(0.4, after.getDouble("combat.max-evade-chance"), 1e-9);
+        Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"));
+        Settings s = Settings.load(after, Map.of("FOILA_DB_PASSWORD", "x"));
+        Assertions.assertEquals(0.4, s.formulas().combat().maxEvadeChance(), 1e-9);
+        Assertions.assertEquals(10000, s.db().statementTimeoutMs());
+    }
+
+    @Test
     void fileWithoutVersionIsTreatedAsV1(@TempDir Path dir) throws Exception {
         Path cfgFile = dir.resolve("config.yml");
         Files.writeString(cfgFile, "autosave-seconds: 120\n", StandardCharsets.UTF_8);
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
         Assertions.assertEquals(1, r.from());
-        Assertions.assertEquals(5, r.to());
+        Assertions.assertEquals(6, r.to());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
         Assertions.assertEquals(120, after.getInt("autosave-seconds"));
-        Assertions.assertEquals(5, after.getInt("config-version"));
+        Assertions.assertEquals(6, after.getInt("config-version"));
     }
 
     @Test
