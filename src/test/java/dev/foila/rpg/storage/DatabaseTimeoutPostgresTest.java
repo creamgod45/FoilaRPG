@@ -87,7 +87,7 @@ class DatabaseTimeoutPostgresTest {
     @Test
     void socketTimeoutLeavesRoomForTheServerToCancelFirst() {
         Assertions.assertEquals(31, Database.socketTimeoutSeconds(1000));
-        Assertions.assertEquals(41, Database.socketTimeoutSeconds(10_000));
+        Assertions.assertEquals(40, Database.socketTimeoutSeconds(10_000));
         Assertions.assertEquals(32, Database.socketTimeoutSeconds(1001));
     }
 }
