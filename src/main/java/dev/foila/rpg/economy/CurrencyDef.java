@@ -4,7 +4,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * 一種貨幣。代號與世界群組相同（見 config.yml 的 world-inventories.groups），
+ * 一種貨幣。代號與錢包群組相同（見 config.yml 的 world-groups.wallets），
  * 玩家在哪個群組的世界，就使用哪種貨幣；不同貨幣之間沒有任何兌換。
  *
  * @param id                   代號（小寫英數、底線、連字號，1 到 32 字），也是資料庫的 currency 欄位

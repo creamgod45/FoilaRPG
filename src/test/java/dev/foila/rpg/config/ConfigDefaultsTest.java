@@ -86,13 +86,13 @@ class ConfigDefaultsTest {
         YamlConfiguration cfg = resource("config.yml");
         cfg.set("economy.vault-priority", "BOGUS");
         cfg.set("economy.currencies.city.starting-balance", -1);
-        cfg.set("economy.default-currency", "gold");
+        cfg.set("world-groups.default-wallet", "gold");
         cfg.set("economy.cmi-import.table", "users; DROP");
         var ex = Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
         Assertions.assertTrue(ex.getMessage().contains("economy.vault-priority"), ex.getMessage());
         Assertions.assertTrue(ex.getMessage().contains("economy.currencies.city.starting-balance"), ex.getMessage());
-        Assertions.assertTrue(ex.getMessage().contains("economy.default-currency"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("world-groups.default-wallet"), ex.getMessage());
         Assertions.assertTrue(ex.getMessage().contains("economy.cmi-import.table"), ex.getMessage());
     }
 

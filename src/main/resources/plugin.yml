@@ -31,6 +31,10 @@ commands:
     description: 經濟管理（balance、give、take、import-cmi）
     usage: /foilaeco <balance|give|take|import-cmi>
     permission: foila.admin.eco
+  foilagroups:
+    description: 世界分組（背包群組、錢包）：列出、檢查、重新載入
+    usage: /foilagroups [list|check <世界>|reload]
+    permission: foila.admin.groups
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -52,4 +56,7 @@ permissions:
     default: true
   foila.admin.eco:
     description: 經濟管理：查餘額、入帳出帳、CMI 餘額匯入
+    default: op
+  foila.admin.groups:
+    description: 查看與重新載入世界分組（背包群組、錢包）
     default: op

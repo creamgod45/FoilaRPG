@@ -6,23 +6,34 @@
 
 同一台伺服器分成幾個「世界群組」，同一組的世界共用一份背包與狀態，不同組各自一份。例如冷兵器 RPG 世界一組、末日城市世界一組。
 
+哪些世界屬於哪個群組寫在 `world-groups`（config v12 起，與貨幣的錢包共用一份），可以用萬用字元：
+
 ```yaml
+world-groups:
+  default-inventory: rpg          # 沒有符合規則的世界都屬於這組（啟動時會在 log 警告）
+  include-dimensions: true        # 沒有符合規則的 X_nether、X_the_end 跟著 X
+  inventories:                    # 背包群組: [世界名稱或規則, ...]，* 任意字、? 一個字
+    rpg: []
+    city: [city, "city_*"]
+  default-wallet: rpg
+  wallets:                        # 錢包（= 貨幣代號）: [背包群組, ...]
+    rpg: [rpg]
+    city: [city]
+
 world-inventories:
   enabled: true
-  default-group: rpg          # 沒列出的世界都屬於這組
-  groups:
-    city: [city, city_ruins]  # 群組名稱: [世界名稱, ...]
-  include-dimensions: true    # 沒列出的 X_nether、X_the_end 跟著 X
   separate: [inventory, ender-chest, experience, health, food, potion-effects]
   save-player-file-after-switch: true
   safety-check-seconds: 5
 ```
 
 - `separate` 列的項目每組各一份，沒列的共用。可用：`inventory`（背包、快捷列、盔甲、副手）、`ender-chest`、`experience`、`health`、`food`（飢餓、飽和、消耗）、`potion-effects`。
-- 群組名稱：小寫英數、底線、連字號，1 到 32 字。同一個世界不能在兩組。
+- 群組名稱：小寫英數、底線、連字號，1 到 32 字。同一個名稱或規則不能在兩組。
+- 一個世界的群組：完整名稱優先；好幾條規則都符合時固定字最多的優先（`city_pvp_*` 比 `city_*` 優先），一樣多時先寫的優先。
+- 改完執行 `/foilagroups reload`（權限 `foila.admin.groups`）立即生效：玩家的背包在下一次安全檢查（`safety-check-seconds`）時依新分組切換，貨幣立即生效。`/foilagroups` 列出每個已載入世界的歸類，`/foilagroups check <名稱>` 可以先試還沒建立的世界。
 - 第一次啟用時，玩家身上的背包就算他當下所在群組的；第一次進入其他群組時是空的（血量、飢餓為滿）。
 - **不要同時開啟 WorldManager 的 `enable-linked-inventory`**（預設 false；兩邊都開時 FoilaRPG 啟動會在 log 報錯）。
-- FoilaRPG 的等級、職業、屬性不分組（兩邊共用）。經濟也共用。
+- FoilaRPG 的等級、職業、屬性不分組（兩邊共用）。錢依 `world-groups.wallets` 分開（見 economy.md）。
 
 ### 切換的時機與一致性
 
@@ -55,7 +66,7 @@ bags:
   deny-materials: []   # 例如 [SHULKER_BOX]
 ```
 
-- `rows`：1 到 6 列，每列 9 格。`groups`：可以打開的世界群組，空 = 任何群組（群組定義用 `world-inventories.groups`，即使分割背包沒啟用也能用來限制提袋）。
+- `rows`：1 到 6 列，每列 9 格。`groups`：可以打開的世界群組，空 = 任何群組（群組定義用 `world-groups.inventories`，即使分割背包沒啟用也能用來限制提袋）。
 - 材質不可用收納袋（bundle）或界伏盒，因為它們本身會把東西存在物品上。提袋不能放置、不能拿去合成。
 - 提袋不能放進提袋。
 

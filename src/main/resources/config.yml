@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 11）
+# FoilaRPG 設定（config-version 12）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 11
+config-version: 12
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -41,8 +41,7 @@ economy:
   # Vault 的提供者優先級：LOWEST / LOW / NORMAL / HIGH / HIGHEST。Vault 會使用優先級最高的提供者。
   # HIGHEST：FoilaRPG 取代其他經濟插件（例如 CMI）。切換前請先關閉 CMI 的經濟並匯入餘額（/foilaeco import-cmi）。
   vault-priority: HIGHEST
-  # 每個世界群組一種貨幣，代號就是 world-inventories 的群組名稱；不同貨幣不能互換。
-  # 世界群組沒有同名貨幣時使用 default-currency。
+  # 每個錢包一種貨幣，代號就是 world-groups.wallets 的錢包名稱；不同貨幣不能互換。
   # singular／plural 是顯示名稱，starting-balance 是玩家第一次有這種貨幣時的初始餘額（記入交易紀錄，原因 starting-balance）。
   currencies:
     # rpg：冷兵器 RPG 世界（分貨幣前的餘額都屬於它）
@@ -55,8 +54,6 @@ economy:
       singular: 城市幣
       plural: 城市幣
       starting-balance: 0
-  # 世界群組沒有同名貨幣時用這種貨幣（離線玩家也用它）
-  default-currency: rpg
   pay:
     # /foilapay 轉帳：只能轉給同一種貨幣的世界群組裡的線上玩家，這是最低金額
     min-amount: 0.01
@@ -159,15 +156,35 @@ mythicmobs:
 # 依世界分割背包：同一群組的世界共用一份背包與狀態，不同群組各自一份。
 # 啟用前先設定好 groups，並執行 /foiladb migrate 升到資料庫 v6。
 # 不要同時開啟 WorldManager 的 enable-linked-inventory（兩邊會重複處理）。
+# 世界分組：背包群組決定哪些世界共用一份背包（world-inventories），錢包群組決定哪些背包群組共用一種貨幣。
+# 改完執行 /foilagroups reload 立即生效（不用重開）；/foilagroups 列出每個已載入的世界歸到哪裡。
+world-groups:
+  # 沒有符合任何規則的世界都歸這個背包群組（啟動時會在 log 列出這些世界）
+  default-inventory: rpg
+  # 沒有符合規則的 X_nether、X_the_end 跟著 X 的群組
+  include-dimensions: true
+  # 背包群組: [世界名稱或規則, ...]。規則可用 * （任意字）與 ? （一個字），不分大小寫。
+  # 完整名稱優先；好幾條規則都符合時，固定字最多的那條優先（city_pvp_* 比 city_* 優先）。
+  # 同一個名稱或規則不能出現在兩個群組。
+  inventories:
+    # 冷兵器 RPG 世界：沒有歸類的世界都在這裡
+    rpg: []
+    # 末日城市：city 以及所有 city_ 開頭的世界（包括 city_pvp 等 PvP 世界），共用一份背包
+    city: [city, "city_*"]
+    # 想讓 PvP 世界有自己的背包：新增一個群組，例如
+    #   city-pvp: ["city_pvp*"]
+    # 它的規則比 city_* 固定字多，所以會優先；錢包要不要共用由下面的 wallets 決定
+  # 沒有列在任何錢包的背包群組用這個錢包
+  default-wallet: rpg
+  # 錢包（= 貨幣代號，要在 economy.currencies 有定義）: [背包群組, ...]。不同錢包的錢不能互換。
+  wallets:
+    rpg: [rpg]
+    # 加了 city-pvp 背包群組又要共用城市幣時，寫成 city: [city, city-pvp]
+    city: [city]
+
 world-inventories:
   enabled: false
-  # 沒有列在 groups 的世界都屬於這個群組（小寫英數、底線、連字號）
-  default-group: rpg
-  # 群組名稱: [世界名稱, ...]。範例：末日城市世界自成一組，其他世界屬於 default-group
-  groups:
-    city: [city]
-  # 沒有列出的 X_nether、X_the_end 跟著 X 的群組
-  include-dimensions: true
+  # 哪些世界共用一份背包，由下面的 world-groups.inventories 決定
   # 每個群組各自一份的項目，沒列的項目所有群組共用：
   # inventory（背包、快捷列、盔甲、副手）、ender-chest（終界箱）、experience（經驗）、
   # health（血量）、food（飢餓與飽和）、potion-effects（藥水效果）

@@ -375,9 +375,12 @@ public record Settings(
                 problems.add("economy.currencies 至少要有一種貨幣");
             }
         }
-        String defaultCurrency = String.valueOf(e.getString("default-currency", CurrencyDef.LEGACY)).trim();
+        // 預設貨幣 = world-groups.default-wallet（config v12 起）；舊設定用 economy.default-currency
+        boolean modern = cfg.isConfigurationSection("world-groups");
+        String defaultPath = modern ? "world-groups.default-wallet" : "economy.default-currency";
+        String defaultCurrency = String.valueOf(cfg.getString(defaultPath, CurrencyDef.LEGACY)).trim();
         if (!currencies.isEmpty() && currencies.stream().noneMatch(c -> c.id().equals(defaultCurrency))) {
-            problems.add("economy.default-currency 的 " + defaultCurrency + " 不在 economy.currencies 裡");
+            problems.add(defaultPath + " 的 " + defaultCurrency + " 不在 economy.currencies 裡");
         }
 
         ServicePriority priority = ServicePriority.Highest;

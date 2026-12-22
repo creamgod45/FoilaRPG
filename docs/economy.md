@@ -3,10 +3,11 @@
 FoilaRPG 自己提供貨幣：餘額與交易紀錄存在 PostgreSQL，並向 Vault 註冊為經濟提供者。
 同時對外提供 `EconomyBridge`，給 EliteMobs 等插件（掉落、任務獎勵）使用。
 
-## 貨幣依世界群組分開（schema v7、config v11）
+## 貨幣依錢包分開（schema v7、config v12）
 
-- 每個世界群組一種貨幣，代號就是群組名稱（`world-inventories.groups`，即使分割背包沒開也用這份對照）：
-  `rpg` = 冷兵器 RPG 世界，`city` = 末日城市。群組沒有同名貨幣時用 `economy.default-currency`。
+- 每個錢包一種貨幣，錢包名稱就是貨幣代號；錢包列出它涵蓋的背包群組（`world-groups.wallets`，
+  背包群組列出世界，見 world-inventories-and-bags.md）。`rpg` = 冷兵器 RPG 世界，`city` = 末日城市（含 city_* 的所有世界）。
+  沒列在任何錢包的背包群組用 `world-groups.default-wallet`。改完 `/foilagroups reload` 立即生效。
 - 每位玩家每種貨幣各一份餘額（`foila_economy_account` 主鍵 `(uuid, currency)`），帳本也各自連續。
 - **不能互換**：沒有兌換功能；`/foilapay` 只能轉給同一種貨幣世界裡的線上玩家。
 - 貨幣怎麼決定：呼叫有帶世界（Vault 的 world 參數、`EconomyBridge` 帶貨幣的方法）就用它；

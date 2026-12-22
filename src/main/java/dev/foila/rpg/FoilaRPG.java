@@ -25,6 +25,9 @@ import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
 import dev.foila.rpg.command.EcoCommand;
+import dev.foila.rpg.command.WorldGroupsCommand;
+import dev.foila.rpg.world.WorldGroupsConfig;
+import dev.foila.rpg.world.WorldGroupsRef;
 import dev.foila.rpg.command.PayCommand;
 import dev.foila.rpg.economy.CurrencyDef;
 import dev.foila.rpg.economy.EconomyBridge;
@@ -94,6 +97,7 @@ public final class FoilaRPG extends JavaPlugin {
     private RpgClass.Registry classes;
     private SkillTree skills;
     private WorldInventorySettings worldInventorySettings = WorldInventorySettings.DISABLED;
+    private WorldGroupsRef worldGroups;
     private WorldInventoryService worldInventories;
     private BagSettings bagSettings = BagSettings.DISABLED;
     private BagService bags;
@@ -112,7 +116,15 @@ public final class FoilaRPG extends JavaPlugin {
             reloadConfig();
 
             settings = Settings.load(getConfig(), System.getenv());
-            worldInventorySettings = WorldInventoryConfig.load(getConfig());
+            Set<String> currencyIds = settings.economy().currencies().stream().map(CurrencyDef::id)
+                    .collect(Collectors.toSet());
+            worldGroups = WorldGroupsRef.of(WorldGroupsConfig.load(getConfig(), currencyIds));
+            worldInventorySettings = WorldInventoryConfig.load(getConfig(), worldGroups);
+            WorldGroupsCommand groupsCmd = new WorldGroupsCommand(this, worldGroups, currencyIds, getLogger());
+            getCommand("foilagroups").setExecutor(groupsCmd);
+            getCommand("foilagroups").setTabCompleter(groupsCmd);
+            getServer().getPluginManager().registerEvents(groupsCmd, this);
+            groupsCmd.logLoadedWorlds();
             bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
             GameModeSwitcherSettings switcherSettings = GameModeSwitcherSettings.load(getConfig());
             classes = new RpgClass.Registry(settings.classes());
@@ -221,7 +233,7 @@ public final class FoilaRPG extends JavaPlugin {
             return t;
         });
         Settings.EconomySettings ecoSettings = settings.economy();
-        WorldGroupCurrencyResolver currencyResolver = new WorldGroupCurrencyResolver(worldInventorySettings::groupOf,
+        WorldGroupCurrencyResolver currencyResolver = new WorldGroupCurrencyResolver(w -> worldGroups.get().walletOf(w),
                 ecoSettings.currencies().stream().map(CurrencyDef::id).collect(Collectors.toSet()),
                 ecoSettings.defaultCurrency(),
                 id -> java.util.Optional.ofNullable(Bukkit.getPlayer(id)).map(p -> p.getWorld().getName()),
@@ -389,11 +401,6 @@ public final class FoilaRPG extends JavaPlugin {
         StringBuilder sb = new StringBuilder("經濟貨幣（依世界群組分開、不能互換）：");
         for (CurrencyDef c : e.currencies()) {
             sb.append(c.id()).append("=").append(c.singular()).append(c.id().equals(e.defaultCurrency()) ? "（預設）" : "").append("，");
-        }
-        for (String g : new java.util.TreeSet<>(worldInventorySettings.worldToGroup().values())) {
-            if (e.currencies().stream().noneMatch(c -> c.id().equals(g))) {
-                getLogger().warning("世界群組 " + g + " 沒有同名貨幣，會使用預設貨幣 " + e.defaultCurrency());
-            }
         }
         getLogger().info(sb.substring(0, sb.length() - 1));
     }

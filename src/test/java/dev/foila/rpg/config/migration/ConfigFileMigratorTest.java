@@ -53,9 +53,9 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals(2, r.from());
         Assertions.assertEquals(Settings.CONFIG_VERSION, r.to());
         Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration",
-                "v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies"), r.steps());
+                "v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies", "v12 ConfigV12WorldGroups"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(11, after.getInt("config-version"));
+        Assertions.assertEquals(12, after.getInt("config-version"));
         Assertions.assertEquals(80, after.getInt("progression.level-cap"), "使用者的值要保留");
         Assertions.assertEquals("custom_user", after.getString("database.username"));
         Assertions.assertEquals(9, after.getInt("database.pool.worker-threads"), "已存在的鍵不可被預設值覆蓋");
@@ -70,7 +70,11 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals("vanilla", after.getString("elitemobs.elite-to-player-base"), "v7 新增的鍵");
         Assertions.assertTrue(after.getBoolean("mythicmobs.enabled"), "v8 新增的鍵");
         Assertions.assertFalse(after.getBoolean("world-inventories.enabled", true), "v9 新增的鍵（預設關閉）");
-        Assertions.assertEquals(List.of("city"), after.getStringList("world-inventories.groups.city"));
+        Assertions.assertEquals(List.of("city", "city_*"), after.getStringList("world-groups.inventories.city"),
+                "v9 的 city 群組由 v12 搬到 world-groups，並加上 city_*");
+        Assertions.assertFalse(after.contains("world-inventories.groups"), "v12 搬完刪掉舊鍵");
+        Assertions.assertEquals(List.of("city"), after.getStringList("world-groups.wallets.city"));
+        Assertions.assertEquals(List.of("rpg"), after.getStringList("world-groups.wallets.rpg"));
         Assertions.assertEquals(2, after.getInt("bags.types.small.rows"), "v9 新增的鍵");
         Assertions.assertTrue(after.getBoolean("client.gamemode-switcher.enabled"), "v10 新增的鍵（預設開啟）");
         Assertions.assertEquals(30, after.getInt("client.gamemode-switcher.resync-seconds"), "v10 新增的鍵");
@@ -86,15 +90,15 @@ class ConfigFileMigratorTest {
         Assertions.assertArrayEquals(before, Files.readAllBytes(r.backup()), "備份是升級前的原檔");
         List<String> index = Files.readAllLines(dir.resolve("backups/config/backup-index.tsv"), StandardCharsets.UTF_8);
         Assertions.assertEquals(String.join("\t", ConfigFileMigrator.INDEX_COLUMNS), index.get(0));
-        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t11\t"));
+        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t12\t"));
         Assertions.assertTrue(index.get(1).contains(BackupIndex.sha256(r.backup())));
 
         String log = log(dir);
-        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v11"));
+        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v12"));
         Assertions.assertTrue(log.contains("v3 ConfigV3DatabasePool：新增 database.pool"));
         Assertions.assertTrue(log.contains("保留 database.pool.worker-threads = 9"));
         Assertions.assertTrue(log.contains("備份紀錄："));
-        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v11"));
+        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v12"));
 
         // 再跑一次不會再改、不會再備份
         ConfigFileMigrator.Result again = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
@@ -109,10 +113,10 @@ class ConfigFileMigratorTest {
         copyResource("history/config-v3-c6b8fb4.yml", dir.resolve("a/config.yml"));
         copyResource("history/config-v4-614e797.yml", dir.resolve("b/config.yml"));
         Assertions.assertEquals(List.of("v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout",
-                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies"),
+                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies", "v12 ConfigV12WorldGroups"),
                 migrator(dir.resolve("a")).migrate(ConfigFileSpec.CONFIG, "test").steps());
         Assertions.assertEquals(List.of("v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout",
-                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies"),
+                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies", "v12 ConfigV12WorldGroups"),
                 migrator(dir.resolve("b")).migrate(ConfigFileSpec.CONFIG, "test").steps());
         for (String sub : List.of("a", "b")) {
             YamlConfiguration c = YamlConfiguration.loadConfiguration(dir.resolve(sub).resolve("config.yml").toFile());
@@ -130,9 +134,9 @@ class ConfigFileMigratorTest {
         user.save(cfgFile.toFile());
 
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
-        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies"), r.steps());
+        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags", "v10 ConfigV10ClientGameModeSwitcher", "v11 ConfigV11SplitCurrencies", "v12 ConfigV12WorldGroups"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(11, after.getInt("config-version"));
+        Assertions.assertEquals(12, after.getInt("config-version"));
         Assertions.assertEquals(0.1, after.getDouble("combat.min-hit-chance"), 1e-9, "使用者的值要保留");
         Assertions.assertEquals(0.4, after.getDouble("combat.max-evade-chance"), 1e-9);
         Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"));
@@ -158,7 +162,7 @@ class ConfigFileMigratorTest {
         Files.writeString(dir.resolve("b/config.yml"), v9.formatted("HIGH"), StandardCharsets.UTF_8);
 
         ConfigFileMigrator.Result r = migrator(dir.resolve("a")).migrate(ConfigFileSpec.CONFIG, "test");
-        Assertions.assertEquals(List.of("v11 ConfigV11SplitCurrencies"), r.steps());
+        Assertions.assertEquals(List.of("v11 ConfigV11SplitCurrencies", "v12 ConfigV12WorldGroups"), r.steps());
         YamlConfiguration a = YamlConfiguration.loadConfiguration(dir.resolve("a/config.yml").toFile());
         Assertions.assertEquals("銀幣", a.getString("economy.currencies.rpg.singular"), "使用者的貨幣名稱要保留");
         Assertions.assertEquals("銀幣們", a.getString("economy.currencies.rpg.plural"));
@@ -166,7 +170,8 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals("城市幣", a.getString("economy.currencies.city.singular"));
         Assertions.assertFalse(a.contains("economy.currency-singular"));
         Assertions.assertFalse(a.contains("economy.starting-balance"));
-        Assertions.assertEquals("rpg", a.getString("economy.default-currency"));
+        Assertions.assertFalse(a.contains("economy.default-currency"), "v12 搬到 world-groups.default-wallet");
+        Assertions.assertEquals("rpg", a.getString("world-groups.default-wallet"));
         Assertions.assertEquals("HIGHEST", a.getString("economy.vault-priority"), "舊預設 LOWEST 改成 HIGHEST");
         Assertions.assertEquals("Balance", a.getString("economy.cmi-import.balance-column"));
         Assertions.assertTrue(log(dir.resolve("a")).contains("economy.vault-priority LOWEST → HIGHEST"));
@@ -177,15 +182,60 @@ class ConfigFileMigratorTest {
     }
 
     @Test
+    void v11WorldInventoryGroupsMoveToWorldGroupsWithWildcardAndWallets(@TempDir Path dir) throws Exception {
+        String v11 = """
+                config-version: 11
+                economy:
+                  currencies:
+                    rpg: {singular: 金幣, plural: 金幣, starting-balance: 0}
+                    city: {singular: 城市幣, plural: 城市幣, starting-balance: 0}
+                  default-currency: rpg
+                world-inventories:
+                  enabled: true
+                  default-group: rpg
+                  groups:
+                    city: [city]
+                    arena: [duel]
+                  include-dimensions: false
+                  separate: [inventory]
+                """;
+        Files.writeString(dir.resolve("config.yml"), v11, StandardCharsets.UTF_8);
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
+        Assertions.assertEquals(List.of("v12 ConfigV12WorldGroups"), r.steps());
+        YamlConfiguration c = YamlConfiguration.loadConfiguration(dir.resolve("config.yml").toFile());
+        Assertions.assertEquals("rpg", c.getString("world-groups.default-inventory"));
+        Assertions.assertFalse(c.getBoolean("world-groups.include-dimensions", true), "使用者的值要保留");
+        Assertions.assertEquals(List.of("city", "city_*"), c.getStringList("world-groups.inventories.city"));
+        Assertions.assertEquals(List.of("duel"), c.getStringList("world-groups.inventories.arena"));
+        Assertions.assertEquals(List.of(), c.getStringList("world-groups.inventories.rpg"));
+        Assertions.assertEquals("rpg", c.getString("world-groups.default-wallet"));
+        Assertions.assertEquals(List.of("rpg"), c.getStringList("world-groups.wallets.rpg"));
+        Assertions.assertEquals(List.of("city"), c.getStringList("world-groups.wallets.city"));
+        Assertions.assertFalse(c.contains("world-groups.wallets.arena"), "arena 沒有同名貨幣：用預設錢包");
+        Assertions.assertFalse(c.contains("world-inventories.groups"));
+        Assertions.assertFalse(c.contains("world-inventories.default-group"));
+        Assertions.assertFalse(c.contains("economy.default-currency"));
+        Assertions.assertTrue(c.getBoolean("world-inventories.enabled"), "背包的其他設定不動");
+
+        dev.foila.rpg.world.WorldGroups g = dev.foila.rpg.world.WorldGroupsConfig.load(c, java.util.Set.of("rpg", "city"));
+        Assertions.assertEquals("city", g.inventoryGroupOf("city_pvp_2"));
+        Assertions.assertEquals("city", g.walletOf("city_pvp_2"));
+        Assertions.assertEquals("arena", g.inventoryGroupOf("duel"));
+        Assertions.assertEquals("rpg", g.walletOf("duel"));
+        Assertions.assertEquals("rpg", g.inventoryGroupOf("world_nether"));
+        Assertions.assertTrue(dev.foila.rpg.inventory.WorldInventoryConfig.load(c).enabled());
+    }
+
+    @Test
     void fileWithoutVersionIsTreatedAsV1(@TempDir Path dir) throws Exception {
         Path cfgFile = dir.resolve("config.yml");
         Files.writeString(cfgFile, "autosave-seconds: 120\n", StandardCharsets.UTF_8);
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
         Assertions.assertEquals(1, r.from());
-        Assertions.assertEquals(11, r.to());
+        Assertions.assertEquals(12, r.to());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
         Assertions.assertEquals(120, after.getInt("autosave-seconds"));
-        Assertions.assertEquals(11, after.getInt("config-version"));
+        Assertions.assertEquals(12, after.getInt("config-version"));
     }
 
     @Test
