@@ -58,7 +58,25 @@ public final class SchemaVerifier {
             new Col("foila_economy_ledger", "balance_after_cents", "bigint", true),
             new Col("foila_economy_ledger", "reason", "character varying", true),
             new Col("foila_economy_ledger", "source_plugin", "character varying", true),
-            new Col("foila_economy_ledger", "created_at", "timestamp with time zone", true)
+            new Col("foila_economy_ledger", "created_at", "timestamp with time zone", true),
+
+            new Col("foila_world_inventory", "uuid", "uuid", true),
+            new Col("foila_world_inventory", "group_id", "character varying", true),
+            new Col("foila_world_inventory", "revision", "bigint", true),
+            new Col("foila_world_inventory", "data", "bytea", true),
+            new Col("foila_world_inventory", "updated_at", "timestamp with time zone", true),
+
+            new Col("foila_bag", "bag_id", "uuid", true),
+            new Col("foila_bag", "bag_type", "character varying", true),
+            new Col("foila_bag", "created_by", "uuid", false),
+            new Col("foila_bag", "revision", "bigint", true),
+            new Col("foila_bag", "data", "bytea", false),
+            new Col("foila_bag", "locked_by", "uuid", false),
+            new Col("foila_bag", "locked_at", "timestamp with time zone", false),
+            new Col("foila_bag", "last_opened_by", "uuid", false),
+            new Col("foila_bag", "last_opened_at", "timestamp with time zone", false),
+            new Col("foila_bag", "created_at", "timestamp with time zone", true),
+            new Col("foila_bag", "updated_at", "timestamp with time zone", true)
     );
 
     /** 必須存在的唯一鍵（主鍵或唯一約束／唯一索引，欄位集合完全相同即可）。 */
@@ -67,7 +85,9 @@ public final class SchemaVerifier {
             "foila_player", List.of(Set.of("uuid")),
             "foila_player_skill", List.of(Set.of("uuid", "skill_id")),
             "foila_economy_account", List.of(Set.of("uuid")),
-            "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id"))
+            "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id")),
+            "foila_world_inventory", List.of(Set.of("uuid", "group_id")),
+            "foila_bag", List.of(Set.of("bag_id"))
     );
 
     private static final String COLUMNS_SQL = """

@@ -307,7 +307,7 @@ class SchemaUpgradePathPostgresTest {
     /** 升到 HEAD 後的共同檢查。baselineUpTo：舊版插件記錄、應被補記 baseline 的最高版本。 */
     private void assertUpgradedToHead(Env e, int baselineUpTo, boolean hadEconomy) throws Exception {
         List<SchemaMigrator.Applied> rows = applied(e);
-        Assertions.assertEquals(List.of(1, 2, 3, 4, 5), rows.stream().map(SchemaMigrator.Applied::version).toList());
+        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6), rows.stream().map(SchemaMigrator.Applied::version).toList());
         int lastRank = 0;
         for (SchemaMigrator.Applied a : rows) {
             Migration m = Migrations.byVersion(a.version()).orElseThrow();
@@ -365,7 +365,7 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'revision'"));
 
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, true);
 
             DbBackupStore.BackupInfo b = onlyBackup(e);
@@ -385,7 +385,8 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertTrue(log.contains("v4 V4Economy：成功"), log);
             Assertions.assertTrue(log.contains("v5 V5RepairRevisionAndTxId：成功"), log);
             Assertions.assertTrue(log.contains("結構驗證：通過"), log);
-            Assertions.assertTrue(log.contains("結束：成功，v3 → v5"), log);
+            Assertions.assertTrue(log.contains("v6 V6WorldInventoriesAndBags：成功"), log);
+            Assertions.assertTrue(log.contains("結束：成功，v3 → v6"), log);
         }
     }
 
@@ -394,7 +395,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_f048777")) {
             buildF048777AtV4(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(5), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(5, 6), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 4, true);
             Assertions.assertEquals(4, onlyBackup(e).schemaVersion());
         }
@@ -405,7 +406,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_main")) {
             buildMainAtV3(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, false);
         }
     }
@@ -533,10 +534,21 @@ class SchemaUpgradePathPostgresTest {
             buildF048777AtV4(e);
             e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));   // 備份 #1（v4）
 
+            // v6 → v5：會刪除分世界背包與提袋資料表，需要確認；兩張表會先備份
+            MigrationException needConfirm = Assertions.assertThrows(MigrationException.class,
+                    () -> e.q(conn -> e.m().rollback(conn, 5, false, false, "test")));
+            Assertions.assertTrue(needConfirm.getMessage().contains("--confirm-data-loss"), needConfirm.getMessage());
+            SchemaMigrator.RollbackOutcome r0 = e.q(conn -> e.m().rollback(conn, 5, true, false, "test"));
+            Assertions.assertEquals(6, r0.backup().schemaVersion());
+            Assertions.assertTrue(r0.backup().tables().stream().anyMatch(t -> t.table().equals("foila_bag")));
+            Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema()"
+                    + " AND tablename IN ('foila_bag', 'foila_world_inventory')"));
+            Set<String> v5Structure = structure(e);
+
             // v5 → v4：v5 的回退不改結構，不需要確認
             SchemaMigrator.RollbackOutcome r1 = e.q(conn -> e.m().rollback(conn, 4, false, false, "test"));
             Assertions.assertEquals(5, r1.backup().schemaVersion());
-            Assertions.assertEquals(reference(), structure(e), "v4 的結構與 v5 相同");
+            Assertions.assertEquals(v5Structure, structure(e), "v4 的結構與 v5 相同");
 
             // dry run：有警告、不寫入、不備份
             int backupsBefore = e.m().listBackups().size();

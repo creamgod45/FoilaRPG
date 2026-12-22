@@ -1,5 +1,13 @@
 package dev.foila.rpg;
 
+import dev.foila.rpg.bag.BagAuditLog;
+import dev.foila.rpg.bag.BagCommand;
+import dev.foila.rpg.bag.BagConfig;
+import dev.foila.rpg.bag.BagItems;
+import dev.foila.rpg.bag.BagListener;
+import dev.foila.rpg.bag.BagRepository;
+import dev.foila.rpg.bag.BagService;
+import dev.foila.rpg.bag.BagSettings;
 import dev.foila.rpg.boss.BossService;
 import dev.foila.rpg.command.FoilaCommand;
 import dev.foila.rpg.command.DbCommand;
@@ -18,6 +26,11 @@ import dev.foila.rpg.economy.EconomyBridge;
 import dev.foila.rpg.economy.EconomyRepository;
 import dev.foila.rpg.economy.EconomyService;
 import dev.foila.rpg.economy.VaultEconomyProvider;
+import dev.foila.rpg.inventory.WorldInventoryConfig;
+import dev.foila.rpg.inventory.WorldInventoryListener;
+import dev.foila.rpg.inventory.WorldInventoryRepository;
+import dev.foila.rpg.inventory.WorldInventoryService;
+import dev.foila.rpg.inventory.WorldInventorySettings;
 import dev.foila.rpg.listener.CombatListener;
 import dev.foila.rpg.listener.EliteMobsDamageBridge;
 import dev.foila.rpg.listener.MythicMobsDamageBridge;
@@ -73,6 +86,10 @@ public final class FoilaRPG extends JavaPlugin {
     private ScheduledExecutorService economyRetry;
     private RpgClass.Registry classes;
     private SkillTree skills;
+    private WorldInventorySettings worldInventorySettings = WorldInventorySettings.DISABLED;
+    private WorldInventoryService worldInventories;
+    private BagSettings bagSettings = BagSettings.DISABLED;
+    private BagService bags;
     private final AtomicBoolean servicesStarted = new AtomicBoolean();
 
     @Override
@@ -88,6 +105,8 @@ public final class FoilaRPG extends JavaPlugin {
             reloadConfig();
 
             settings = Settings.load(getConfig(), System.getenv());
+            worldInventorySettings = WorldInventoryConfig.load(getConfig());
+            bagSettings = BagConfig.load(getConfig());
             classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
             skills = Settings.loadSkills(
@@ -104,6 +123,10 @@ public final class FoilaRPG extends JavaPlugin {
             getCommand("foila").setExecutor((sender, cmd, label, args) -> {
                 sender.sendMessage(Component.text("FoilaRPG 維護模式中（資料庫需要遷移或正在維護），請聯絡管理員。",
                         NamedTextColor.RED));
+                return true;
+            });
+            getCommand("foilabag").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("提袋功能未啟用，或 FoilaRPG 在維護模式中。", NamedTextColor.RED));
                 return true;
             });
 
@@ -199,6 +222,9 @@ public final class FoilaRPG extends JavaPlugin {
         getServer().getPluginManager().registerEvents(
                 new CombatListener(boss, profiles, settings, handledElsewhere), this);
 
+        startWorldInventories();
+        startBags();
+
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
@@ -219,8 +245,76 @@ public final class FoilaRPG extends JavaPlugin {
         getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
     }
 
+    /** 依世界分割背包（world-inventories.enabled）。玩家存檔與資料庫的一致性見 {@link WorldInventoryService}。 */
+    private void startWorldInventories() {
+        if (!worldInventorySettings.enabled()) {
+            getLogger().info("依世界分割背包未啟用（world-inventories.enabled: false）");
+            return;
+        }
+        worldInventories = new WorldInventoryService(worldInventorySettings, new WorldInventoryRepository(database),
+                getLogger(), System::currentTimeMillis);
+        WorldInventoryListener listener = new WorldInventoryListener(this, worldInventories, getLogger());
+        getServer().getPluginManager().registerEvents(listener, this);
+        int every = worldInventorySettings.safetyCheckSeconds();
+        if (every > 0) {
+            Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> {
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    worldInventories.check(listener.wrap(p));
+                }
+            }, every * 20L, every * 20L);
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            worldInventories.onJoin(listener.wrap(p));
+        }
+        org.bukkit.plugin.Plugin wm = getServer().getPluginManager().getPlugin("WorldManager");
+        if (wm != null && wm.getConfig().getBoolean("enable-linked-inventory", false)) {
+            getLogger().severe("WorldManager 的 enable-linked-inventory 也是開啟的：兩邊會重複切換背包，"
+                    + "請關閉其中一個（建議關閉 WorldManager 的）");
+        }
+        getLogger().info("依世界分割背包已啟用：預設群組 " + worldInventorySettings.defaultGroup()
+                + "，分開項目 " + worldInventorySettings.separate());
+    }
+
+    /** 提袋（bags.enabled）。防複製與當機一致性見 {@link BagService}。 */
+    private void startBags() {
+        if (!bagSettings.enabled()) {
+            getLogger().info("提袋未啟用（bags.enabled: false）");
+            return;
+        }
+        BagRepository repo = new BagRepository(database);
+        BagItems items = new BagItems(this);
+        BagAuditLog audit = new BagAuditLog(getDataFolder().toPath().resolve("logs").resolve("bag-admin.log"),
+                getLogger());
+        bags = new BagService(bagSettings, worldInventorySettings, repo, getLogger(), System::currentTimeMillis, audit);
+        BagListener listener = new BagListener(this, bags, items);
+        getServer().getPluginManager().registerEvents(listener, this);
+        BagCommand cmd = new BagCommand(this, bags, repo, items, getLogger(), audit, listener::wrap);
+        getCommand("foilabag").setExecutor(cmd);
+        getCommand("foilabag").setTabCompleter(cmd);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            bags.onJoin(listener.wrap(p));
+        }
+        getLogger().info("提袋已啟用：" + bagSettings.types().size() + " 種");
+    }
+
     @Override
     public void onDisable() {
+        if (bags != null) {
+            // 開著的提袋：最新內容已記在玩家存檔（PDC），關服時原版會寫入；下次登入補寫資料庫並解鎖
+            try {
+                bags.drain().get(10, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                getLogger().warning("關閉時提袋仍有寫入未完成，內容在玩家存檔中，下次登入補寫：" + ex.getMessage());
+            }
+        }
+        if (worldInventories != null) {
+            try {
+                // 待寫入副本都在玩家存檔裡；這裡只是盡量把排隊中的資料庫寫入做完
+                worldInventories.drain().get(10, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                getLogger().warning("關閉時背包快照仍有寫入未完成，玩家下次登入時會補寫：" + ex.getMessage());
+            }
+        }
         if (profiles != null) {
             Bukkit.getGlobalRegionScheduler().cancelTasks(this);
             try {

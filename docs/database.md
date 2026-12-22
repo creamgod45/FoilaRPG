@@ -29,7 +29,8 @@
 | v2 | `V2PrimaryAttributes` | `attribute_points`、`attr_*` | b9a9594 |
 | v3 | `V3PlayerRevision` | `foila_player.revision` | 27890e7（main） |
 | v4 | `V4Economy` | `foila_economy_account`、`foila_economy_ledger`（含 `tx_id`） | e47f63c → f048777 → 614e797 |
-| v5 | `V5RepairRevisionAndTxId` | 冪等地補上 `revision` 與 `tx_id`（NOT NULL、唯一約束） | 本次 |
+| v5 | `V5RepairRevisionAndTxId` | 冪等地補上 `revision` 與 `tx_id`（NOT NULL、唯一約束） | c6d7e7f |
+| v6 | `V6WorldInventoriesAndBags` | `foila_world_inventory`（依世界群組的背包）、`foila_bag`（提袋內容與鎖） | claude/world-inventories，見 docs/world-inventories-and-bags.md |
 
 v1–v4 的 SQL 與 614e797 的 `Database.applyStep` 逐字相同，只是拆成一版一個類別。
 
@@ -162,6 +163,9 @@ database:
 | config.yml | v4 | `ConfigV4Economy` | `economy.*` |
 | config.yml | v5 | `ConfigV5DatabaseMigration` | `database.migration.*` |
 | config.yml | v6 | `ConfigV6CombatAndDbTimeout` | `combat.max-evade-chance`、`database.pool.statement-timeout-ms` |
+| config.yml | v7 | `ConfigV7EliteMobsBridge` | `elitemobs.*` |
+| config.yml | v8 | `ConfigV8MythicMobsBridge` | `mythicmobs.*` |
+| config.yml | v9 | `ConfigV9WorldInventoriesAndBags` | `world-inventories.*`、`bags.*`（都預設關閉） |
 | skills.yml | v1 | `SkillsV1Baseline` | 只標記版本 |
 
 - **讀檔方式：** 啟動時直接讀檔，不套用 jar 內的預設值。舊做法會套用預設值，導致缺少的版本號被當成最新版。

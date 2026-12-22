@@ -24,6 +24,7 @@ class MigrationsTest {
         RELEASED.put(3, "9d41f538a7a9ffe856d8c4f8cccacf55824446c772912cf57db141135caf7fa3");
         RELEASED.put(4, "08ec3edce619e0b234819591c1195e2c3b8136e2b48227193cf458192667f572");
         RELEASED.put(5, "e085bc46ac0b2812f6c1176d9681b3e9f556ced7033ecd639f8131e014e47d0e");
+        RELEASED.put(6, "9aedc57aadac5e57dcb5327f307df1eb5308c8b563fbb4de1d6177d98e6aada9");
     }
 
     @Test
@@ -46,7 +47,7 @@ class MigrationsTest {
         }
         Assertions.assertEquals(all.size(), all.stream().map(Migration::name).distinct().count());
         Assertions.assertEquals(Migrations.latest(), Database.SCHEMA_VERSION);
-        Assertions.assertEquals(5, Migrations.latest());
+        Assertions.assertEquals(6, Migrations.latest());
     }
 
     @Test
@@ -57,6 +58,8 @@ class MigrationsTest {
         Assertions.assertTrue(new V4Economy().downLosesData());
         Assertions.assertFalse(new V5RepairRevisionAndTxId().downLosesData());
         Assertions.assertTrue(new V5RepairRevisionAndTxId().down().isEmpty());
+        Assertions.assertTrue(new V6WorldInventoriesAndBags().downLosesData());
+        Assertions.assertEquals(List.of("foila_world_inventory", "foila_bag"), new V6WorldInventoriesAndBags().backupTables());
         for (Migration m : Migrations.all()) {
             if (m.downLosesData()) {
                 Assertions.assertFalse(m.downWarning().isBlank(), m + " 需要警告說明");

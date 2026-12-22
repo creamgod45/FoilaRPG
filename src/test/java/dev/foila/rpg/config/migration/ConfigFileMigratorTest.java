@@ -53,9 +53,9 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals(2, r.from());
         Assertions.assertEquals(Settings.CONFIG_VERSION, r.to());
         Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration",
-                "v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge"), r.steps());
+                "v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(8, after.getInt("config-version"));
+        Assertions.assertEquals(9, after.getInt("config-version"));
         Assertions.assertEquals(80, after.getInt("progression.level-cap"), "使用者的值要保留");
         Assertions.assertEquals("custom_user", after.getString("database.username"));
         Assertions.assertEquals(9, after.getInt("database.pool.worker-threads"), "已存在的鍵不可被預設值覆蓋");
@@ -66,6 +66,11 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"), "v6 新增的鍵");
         Assertions.assertEquals("vanilla", after.getString("elitemobs.elite-to-player-base"), "v7 新增的鍵");
         Assertions.assertTrue(after.getBoolean("mythicmobs.enabled"), "v8 新增的鍵");
+        Assertions.assertFalse(after.getBoolean("world-inventories.enabled", true), "v9 新增的鍵（預設關閉）");
+        Assertions.assertEquals(List.of("city"), after.getStringList("world-inventories.groups.city"));
+        Assertions.assertEquals(2, after.getInt("bags.types.small.rows"), "v9 新增的鍵");
+        dev.foila.rpg.inventory.WorldInventoryConfig.load(after);
+        dev.foila.rpg.bag.BagConfig.load(after);
         Assertions.assertFalse(after.contains("progression.mob-xp.ZOMBIE"), "使用者刪掉的鍵不可被補回來");
         Assertions.assertTrue(after.getComments("database.migration.mode").stream().anyMatch(c -> c.contains("v5 新增")));
         Settings.load(after, Map.of("FOILA_DB_PASSWORD", "x"));   // 升級後的檔案要能通過驗證
@@ -75,15 +80,15 @@ class ConfigFileMigratorTest {
         Assertions.assertArrayEquals(before, Files.readAllBytes(r.backup()), "備份是升級前的原檔");
         List<String> index = Files.readAllLines(dir.resolve("backups/config/backup-index.tsv"), StandardCharsets.UTF_8);
         Assertions.assertEquals(String.join("\t", ConfigFileMigrator.INDEX_COLUMNS), index.get(0));
-        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t8\t"));
+        Assertions.assertTrue(index.get(1).contains("config.yml\t2\t9\t"));
         Assertions.assertTrue(index.get(1).contains(BackupIndex.sha256(r.backup())));
 
         String log = log(dir);
-        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v8"));
+        Assertions.assertTrue(log.contains("開始 config-migrate（test），參數：config.yml v2 → v9"));
         Assertions.assertTrue(log.contains("v3 ConfigV3DatabasePool：新增 database.pool"));
         Assertions.assertTrue(log.contains("保留 database.pool.worker-threads = 9"));
         Assertions.assertTrue(log.contains("備份紀錄："));
-        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v8"));
+        Assertions.assertTrue(log.contains("結束：成功，config.yml v2 → v9"));
 
         // 再跑一次不會再改、不會再備份
         ConfigFileMigrator.Result again = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
@@ -98,10 +103,10 @@ class ConfigFileMigratorTest {
         copyResource("history/config-v3-c6b8fb4.yml", dir.resolve("a/config.yml"));
         copyResource("history/config-v4-614e797.yml", dir.resolve("b/config.yml"));
         Assertions.assertEquals(List.of("v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout",
-                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge"),
+                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags"),
                 migrator(dir.resolve("a")).migrate(ConfigFileSpec.CONFIG, "test").steps());
         Assertions.assertEquals(List.of("v5 ConfigV5DatabaseMigration", "v6 ConfigV6CombatAndDbTimeout",
-                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge"),
+                        "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags"),
                 migrator(dir.resolve("b")).migrate(ConfigFileSpec.CONFIG, "test").steps());
         for (String sub : List.of("a", "b")) {
             YamlConfiguration c = YamlConfiguration.loadConfiguration(dir.resolve(sub).resolve("config.yml").toFile());
@@ -119,9 +124,9 @@ class ConfigFileMigratorTest {
         user.save(cfgFile.toFile());
 
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
-        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge"), r.steps());
+        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge", "v8 ConfigV8MythicMobsBridge", "v9 ConfigV9WorldInventoriesAndBags"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(8, after.getInt("config-version"));
+        Assertions.assertEquals(9, after.getInt("config-version"));
         Assertions.assertEquals(0.1, after.getDouble("combat.min-hit-chance"), 1e-9, "使用者的值要保留");
         Assertions.assertEquals(0.4, after.getDouble("combat.max-evade-chance"), 1e-9);
         Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"));
@@ -136,10 +141,10 @@ class ConfigFileMigratorTest {
         Files.writeString(cfgFile, "autosave-seconds: 120\n", StandardCharsets.UTF_8);
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
         Assertions.assertEquals(1, r.from());
-        Assertions.assertEquals(8, r.to());
+        Assertions.assertEquals(9, r.to());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
         Assertions.assertEquals(120, after.getInt("autosave-seconds"));
-        Assertions.assertEquals(8, after.getInt("config-version"));
+        Assertions.assertEquals(9, after.getInt("config-version"));
     }
 
     @Test

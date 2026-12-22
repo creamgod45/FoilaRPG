@@ -3,7 +3,7 @@ version: 0.1.0-mvp
 main: dev.foila.rpg.FoilaRPG
 api-version: '1.21'
 folia-supported: true
-softdepend: [Vault, EliteMobs, MythicMobs]
+softdepend: [Vault, EliteMobs, MythicMobs, WorldManager]
 description: 荒野冒險核心 RPG：六大基礎屬性、職業、技能樹、Boss 與壓測。
 author: Laifu
 commands:
@@ -15,6 +15,10 @@ commands:
     description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
     usage: /foiladb <status|list|verify|backups|migrate|rollback>
     permission: foila.admin.db
+  foilabag:
+    description: 提袋管理（give、info、unlock）
+    usage: /foilabag <give|info|unlock>
+    permission: foila.admin.bag
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -24,4 +28,7 @@ permissions:
     default: op
   foila.admin.db:
     description: 資料庫遷移、回退與備份查詢
+    default: op
+  foila.admin.bag:
+    description: 發提袋、查提袋、強制解鎖
     default: op

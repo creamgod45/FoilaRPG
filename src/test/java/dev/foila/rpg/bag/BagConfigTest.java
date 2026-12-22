@@ -1,0 +1,55 @@
+package dev.foila.rpg.bag;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+
+class BagConfigTest {
+
+    private static YamlConfiguration bundled() throws Exception {
+        try (var in = BagConfigTest.class.getClassLoader().getResourceAsStream("config.yml")) {
+            return YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void bundledDefaultsAreDisabledWithTwoTypes() throws Exception {
+        BagSettings s = BagConfig.load(bundled());
+        Assertions.assertFalse(s.enabled());
+        Assertions.assertEquals(Set.of("small", "large"), s.types().keySet());
+        Assertions.assertEquals(18, s.type("small").orElseThrow().size());
+        Assertions.assertEquals(36, s.type("large").orElseThrow().size());
+        Assertions.assertTrue(s.type("small").orElseThrow().allowedIn("city"), "groups 空 = 任何群組");
+        Assertions.assertEquals(20, s.saveTicks());
+    }
+
+    @Test
+    void groupsLimitWhereABagOpens() {
+        BagType t = new BagType("x", "X", "LEATHER", 1, Set.of("rpg"));
+        Assertions.assertTrue(t.allowedIn("rpg"));
+        Assertions.assertFalse(t.allowedIn("city"));
+    }
+
+    @Test
+    void badValuesAreAllReported() {
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.enabled", true);
+        c.set("bags.save-ticks", 0);
+        c.set("bags.types.Big.rows", 2);
+        c.set("bags.types.small.rows", 7);
+        c.set("bags.types.small.material", "BUNDLE");
+        c.set("bags.types.small.groups", List.of("Bad Group"));
+        c.set("bags.types.odd.material", "NOT_A_THING");
+        c.set("bags.deny-materials", List.of("NOPE"));
+        var ex = Assertions.assertThrows(IllegalArgumentException.class, () -> BagConfig.load(c));
+        String m = ex.getMessage();
+        for (String part : List.of("save-ticks", "Big", "rows", "BUNDLE", "Bad Group", "NOT_A_THING", "NOPE")) {
+            Assertions.assertTrue(m.contains(part), part + " 沒有被回報：" + m);
+        }
+    }
+}

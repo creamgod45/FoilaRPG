@@ -18,7 +18,8 @@ public final class Migrations {
             new V2PrimaryAttributes(),
             new V3PlayerRevision(),
             new V4Economy(),
-            new V5RepairRevisionAndTxId()
+            new V5RepairRevisionAndTxId(),
+            new V6WorldInventoriesAndBags()
     );
 
     static {

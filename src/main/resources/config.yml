@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 8）
+# FoilaRPG 設定（config-version 9）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 8
+config-version: 9
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -127,6 +127,50 @@ mythicmobs:
   damage-to-mob-multiplier: 1.0
   # MythicMobs 怪打玩家的最終倍率（平衡用）
   damage-to-player-multiplier: 1.0
+
+# 依世界分割背包：同一群組的世界共用一份背包與狀態，不同群組各自一份。
+# 啟用前先設定好 groups，並執行 /foiladb migrate 升到資料庫 v6。
+# 不要同時開啟 WorldManager 的 enable-linked-inventory（兩邊會重複處理）。
+world-inventories:
+  enabled: false
+  # 沒有列在 groups 的世界都屬於這個群組（小寫英數、底線、連字號）
+  default-group: rpg
+  # 群組名稱: [世界名稱, ...]。範例：末日城市世界自成一組，其他世界屬於 default-group
+  groups:
+    city: [city]
+  # 沒有列出的 X_nether、X_the_end 跟著 X 的群組
+  include-dimensions: true
+  # 每個群組各自一份的項目，沒列的項目所有群組共用：
+  # inventory（背包、快捷列、盔甲、副手）、ender-chest（終界箱）、experience（經驗）、
+  # health（血量）、food（飢餓與飽和）、potion-effects（藥水效果）
+  separate: [inventory, ender-chest, experience, health, food, potion-effects]
+  # 切換後立即寫入玩家存檔，再寫資料庫（當機時不會遺失或複製物品，建議保持 true）
+  save-player-file-after-switch: true
+  # 每隔幾秒檢查一次線上玩家所在群組，補上漏掉的事件；0 = 關閉
+  safety-check-seconds: 5
+
+# 提袋（小背包）：提袋是一個物品，右鍵打開，內容只存在資料庫（不寫在物品上）。
+# 同一個提袋同時只能一人打開；開著時不能移動提袋，提袋不能放進提袋。
+# 啟用前先執行 /foiladb migrate 升到資料庫 v6。用 /foilabag give <種類> [玩家] 發提袋。
+bags:
+  enabled: false
+  # 打開期間，內容變動後多久寫一次玩家存檔與資料庫（tick，20 = 1 秒）；關閉時一定會寫
+  save-ticks: 20
+  # 提袋種類：name 顯示名稱、material 物品材質、rows 容量列數（每列 9 格，1 到 6）、
+  # groups 可以打開的世界群組（空 = 任何群組）
+  types:
+    small:
+      name: 小背包
+      material: LEATHER
+      rows: 2
+      groups: []
+    large:
+      name: 大背包
+      material: RABBIT_HIDE
+      rows: 4
+      groups: []
+  # 不能放進提袋的物品材質（例如 SHULKER_BOX）；提袋本身一律不能放進提袋
+  deny-materials: []
 
 classes:
   warrior:
