@@ -18,7 +18,21 @@ public final class BagConfig {
     private BagConfig() {
     }
 
+    /** 只檢查材質名稱格式（測試與遷移檢查用；沒有伺服器時無法查材質表）。 */
     public static BagSettings load(ConfigurationSection root) {
+        return load(root, name -> name.matches("[A-Z0-9_]+"));
+    }
+
+    /** 伺服器上使用：材質必須是存在的物品。 */
+    public static boolean isRealItem(String name) {
+        Material m = Material.matchMaterial(name);
+        return m != null && m.isItem() && !m.isAir();
+    }
+
+    /**
+     * @param isItem 材質名稱（大寫）是否為有效物品
+     */
+    public static BagSettings load(ConfigurationSection root, java.util.function.Predicate<String> isItem) {
         ConfigurationSection c = root.getConfigurationSection("bags");
         if (c == null) {
             return BagSettings.DISABLED;
@@ -46,10 +60,12 @@ public final class BagConfig {
                 }
                 String name = t.getString("name", id);
                 String material = String.valueOf(t.getString("material", "LEATHER")).trim().toUpperCase(Locale.ROOT);
-                Material m = Material.matchMaterial(material);
-                if (m == null || !m.isItem() || m.isAir()) {
+                if (material.startsWith("MINECRAFT:")) {
+                    material = material.substring("MINECRAFT:".length());
+                }
+                if (!isItem.test(material)) {
                     problems.add(p + ".material 不是有效的物品材質：" + material);
-                } else if (m == Material.BUNDLE || material.endsWith("_BUNDLE") || material.endsWith("SHULKER_BOX")) {
+                } else if (material.equals("BUNDLE") || material.endsWith("_BUNDLE") || material.endsWith("SHULKER_BOX")) {
                     problems.add(p + ".material 不可用 " + material + "（這種物品本身會在物品上存東西）");
                 }
                 int rows = t.getInt("rows", 1);
@@ -65,7 +81,7 @@ public final class BagConfig {
                         groups.add(gid);
                     }
                 }
-                types.put(id, new BagType(id, name, m == null ? material : m.name(), rows, groups));
+                types.put(id, new BagType(id, name, material, rows, groups));
             }
         }
         if (enabled && types.isEmpty()) {
@@ -74,11 +90,14 @@ public final class BagConfig {
 
         Set<String> deny = new HashSet<>();
         for (String raw : c.getStringList("deny-materials")) {
-            Material m = Material.matchMaterial(raw.trim());
-            if (m == null) {
+            String name = raw.trim().toUpperCase(Locale.ROOT);
+            if (name.startsWith("MINECRAFT:")) {
+                name = name.substring("MINECRAFT:".length());
+            }
+            if (!isItem.test(name)) {
                 problems.add("bags.deny-materials 有不認得的材質：" + raw);
             } else {
-                deny.add(m.name());
+                deny.add(name);
             }
         }
 

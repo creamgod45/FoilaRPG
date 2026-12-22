@@ -25,6 +25,14 @@ import java.util.logging.Logger;
 /** 提袋：鎖、重複點擊、打開期間的記錄與寫入、當機補寫、管理員取出與日誌。 */
 class BagServiceTest {
 
+    /** 測試會故意製造資料庫錯誤，日誌不輸出，避免淹沒 CI 的失敗摘要。 */
+    static Logger quietLogger() {
+        Logger l = Logger.getAnonymousLogger();
+        l.setUseParentHandlers(false);
+        return l;
+    }
+
+
     // ------------------------------------------------------------------ 測試環境
 
     /** 玩家執行緒：依 tick 執行的工作。 */
@@ -374,7 +382,7 @@ class BagServiceTest {
 
     BagService newService() {
         return new BagService(new BagSettings(true, 20, Map.of("small", SMALL, "city-bag", CITY_ONLY), Set.of()),
-                WORLDS, store, Logger.getLogger("test"), () -> now++, audit::add);
+                WORLDS, store, quietLogger(), () -> now++, audit::add);
     }
 
     private FakeViewer holding(UUID bag, String type) {

@@ -16,6 +16,14 @@ import java.util.logging.Logger;
 /** 依世界分割背包的切換邏輯：原子性、重複觸發、當機與資料庫失敗時不複製也不遺失。 */
 class WorldInventoryServiceTest {
 
+    /** 測試會故意製造資料庫錯誤，日誌不輸出，避免淹沒 CI 的失敗摘要。 */
+    static Logger quietLogger() {
+        Logger l = Logger.getAnonymousLogger();
+        l.setUseParentHandlers(false);
+        return l;
+    }
+
+
     private static final Set<String> GROUPS = Set.of("rpg", "city");
     private static final WorldInventorySettings SETTINGS = new WorldInventorySettings(true, "rpg",
             Map.of("city", "city"), true, EnumSet.of(InventoryAspect.INVENTORY, InventoryAspect.HEALTH), true, 5);
@@ -25,7 +33,7 @@ class WorldInventoryServiceTest {
 
     /** 新的伺服器行程（當機重開時，進行中的狀態全部消失）。 */
     private WorldInventoryService newService() {
-        return new WorldInventoryService(SETTINGS, w.store, Logger.getLogger("test"), () -> w.now++);
+        return new WorldInventoryService(SETTINGS, w.store, quietLogger(), () -> w.now++);
     }
 
     private FakeWorld.FakePlayer join(String world, String... items) {
@@ -238,7 +246,7 @@ class WorldInventoryServiceTest {
     void disabledServiceDoesNothing() {
         WorldInventorySettings off = new WorldInventorySettings(false, "rpg", Map.of("city", "city"), true,
                 EnumSet.allOf(InventoryAspect.class), true, 5);
-        WorldInventoryService s = new WorldInventoryService(off, w.store, Logger.getLogger("test"), () -> 1);
+        WorldInventoryService s = new WorldInventoryService(off, w.store, quietLogger(), () -> 1);
         FakeWorld.FakePlayer p = w.new FakePlayer(UUID.randomUUID(), "city", List.of("x"));
         s.onJoin(p);
         s.sync(p);
@@ -254,7 +262,7 @@ class WorldInventoryServiceTest {
         for (int seed = 0; seed < 40; seed++) {
             Random r = new Random(seed);
             FakeWorld world = new FakeWorld();
-            WorldInventoryService svc = new WorldInventoryService(SETTINGS, world.store, Logger.getLogger("test"),
+            WorldInventoryService svc = new WorldInventoryService(SETTINGS, world.store, quietLogger(),
                     () -> world.now++);
             FakeWorld.FakePlayer p = world.new FakePlayer(UUID.randomUUID(), "world", List.of("start"));
             svc.onJoin(p);
@@ -297,7 +305,7 @@ class WorldInventoryServiceTest {
                         world.store.holdSaves = false;
                         world.store.failSaves = false;
                         // 新的伺服器行程：進行中的狀態全部消失
-                        svc = new WorldInventoryService(SETTINGS, world.store, Logger.getLogger("test"),
+                        svc = new WorldInventoryService(SETTINGS, world.store, quietLogger(),
                                 () -> world.now++);
                         svc.onJoin(p);
                     }

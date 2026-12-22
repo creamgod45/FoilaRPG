@@ -29,6 +29,16 @@ class BagConfigTest {
     }
 
     @Test
+    void materialNamesAreNormalized() {
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.types.a.material", "minecraft:leather");
+        c.set("bags.deny-materials", List.of("shulker_box"));
+        BagSettings s = BagConfig.load(c, n -> Set.of("LEATHER", "SHULKER_BOX").contains(n));
+        Assertions.assertEquals("LEATHER", s.type("a").orElseThrow().material());
+        Assertions.assertEquals(Set.of("SHULKER_BOX"), s.denyMaterials());
+    }
+
+    @Test
     void groupsLimitWhereABagOpens() {
         BagType t = new BagType("x", "X", "LEATHER", 1, Set.of("rpg"));
         Assertions.assertTrue(t.allowedIn("rpg"));
@@ -46,7 +56,8 @@ class BagConfigTest {
         c.set("bags.types.small.groups", List.of("Bad Group"));
         c.set("bags.types.odd.material", "NOT_A_THING");
         c.set("bags.deny-materials", List.of("NOPE"));
-        var ex = Assertions.assertThrows(IllegalArgumentException.class, () -> BagConfig.load(c));
+        java.util.function.Predicate<String> known = n -> Set.of("LEATHER", "BUNDLE", "SHULKER_BOX").contains(n);
+        var ex = Assertions.assertThrows(IllegalArgumentException.class, () -> BagConfig.load(c, known));
         String m = ex.getMessage();
         for (String part : List.of("save-ticks", "Big", "rows", "BUNDLE", "Bad Group", "NOT_A_THING", "NOPE")) {
             Assertions.assertTrue(m.contains(part), part + " 沒有被回報：" + m);

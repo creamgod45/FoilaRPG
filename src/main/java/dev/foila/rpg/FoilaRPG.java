@@ -106,7 +106,7 @@ public final class FoilaRPG extends JavaPlugin {
 
             settings = Settings.load(getConfig(), System.getenv());
             worldInventorySettings = WorldInventoryConfig.load(getConfig());
-            bagSettings = BagConfig.load(getConfig());
+            bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
             classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
             skills = Settings.loadSkills(
