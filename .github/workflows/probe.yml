@@ -1,0 +1,56 @@
+name: probe-f3
+
+on:
+  push:
+    branches: ['claude/f3-probe']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: download folia server
+        run: |
+          set -e
+          curl -fsSL -H 'User-Agent: foila-ci-probe' https://fill.papermc.io/v3/projects/folia/versions/26.3/builds > builds.json || curl -fsSL -H 'User-Agent: foila-ci-probe' https://fill.papermc.io/v3/projects/folia > proj.json
+          ls -la
+          url=$(python3 -c "import json;b=json.load(open('builds.json'));b=b if isinstance(b,list) else b.get('builds',b);x=sorted(b,key=lambda e:e['id'])[-1];print(x['downloads']['server:default']['url']);print(x['id'],file=open('build_id','w'))")
+          echo "url=$url"
+          curl -fsSL -o server.jar "$url"
+          mkdir run && cd run
+          java -Dpaperclip.patchonly=true -jar ../server.jar || true
+          find . -name '*.jar' | head -50
+      - name: inspect
+        run: |
+          set +e
+          cd run
+          SJ=$(find versions -name '*.jar' | head -1)
+          API=$(find libraries -name 'folia-api*.jar' -o -name 'paper-api*.jar' | head -1)
+          echo "SJ=$SJ API=$API"
+          CP="$SJ:$(find libraries -name '*.jar' | tr '\n' ':')"
+          out=$GITHUB_WORKSPACE/out.txt
+          {
+            echo "BUILD $(cat ../build_id) SJ=$SJ API=$API"
+            echo "== Player API sendOpLevel"
+            javap -cp "$API" org.bukkit.entity.Player | grep -i -E 'oplevel|sendOp'
+            echo "== handleChangeGameMode"
+            javap -c -p -cp "$CP" net.minecraft.server.network.ServerGamePacketListenerImpl > sgpl.txt
+            awk '/handleChangeGameMode\(/{f=1} f{print; n++} n>60{exit}' sgpl.txt
+            echo "== lambdas mentioning ChangeGameMode"
+            grep -n -i 'gamemode' sgpl.txt | head -40
+            echo "== CraftPlayer sendOpLevel"
+            javap -c -p -cp "$CP" org.bukkit.craftbukkit.entity.CraftPlayer > cp.txt
+            awk '/void sendOpLevel\(/{f=1} f{print; n++} n>40{exit}' cp.txt
+            echo "== GameModeCommand fields"
+            javap -p -c -cp "$CP" net.minecraft.server.commands.GameModeCommand | grep -n -i -E 'PERMISSION|static \{|getstatic|putstatic|invokestatic' | head -40
+          } > "$out" 2>&1
+          cat "$out"
+          msg=$(head -c 60000 "$out" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::warning title=probe::${msg}"
