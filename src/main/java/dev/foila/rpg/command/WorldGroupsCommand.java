@@ -91,7 +91,7 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
                 if (args.length < 2) {
                     sender.sendMessage(Component.text("用法：/foilagroups check <世界名稱>", NamedTextColor.YELLOW));
                 } else {
-                    send(sender, describe(groups.get().match(args[1])), NamedTextColor.WHITE);
+                    send(sender, List.of(describe(groups.get().match(args[1]))), NamedTextColor.WHITE);
                 }
             }
             default -> list(sender);

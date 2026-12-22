@@ -1,6 +1,6 @@
 # 正式服切換：經濟 CMI → FoilaRPG（兩個世界分開貨幣）＋ F3+F4 切換器權限
 
-適用版本：FoilaRPG 整合版（`claude/integration`，資料庫 v7、config v11）。同一個 jar 也帶 F3+F4 遊戲模式切換器權限。
+適用版本：FoilaRPG 整合版（`claude/integration`，資料庫 v7、config v12）。同一個 jar 也帶 F3+F4 遊戲模式切換器權限。
 目標：關掉 CMI 的經濟，由 FoilaRPG 接手 Vault；rpg（冷兵器世界）與 city（末日城市）各自一份錢，不能互換；
 CMI 現有的餘額全部搬到 rpg；admin 群組可以用 F3+F4 切換遊戲模式。
 
@@ -113,7 +113,7 @@ lp group admin permission set minecraft.command.gamemode true
 
 1. 停機狀態下：舊的 `FoilaRPG*.jar` 移到備份資料夾，放入新 jar。
 2. 啟動伺服器（`start.ps1`）。啟動時：
-   - config 自動升到 v11（v10 是 F3+F4 切換器設定，v11 是分貨幣）：`economy.currencies.rpg` 接收原本的貨幣名稱，新增 `city`（預設名稱「城市幣」），
+   - config 自動升到 v12（v10 F3+F4 切換器、v11 分貨幣、v12 世界分組 world-groups）：`economy.currencies.rpg` 接收原本的貨幣名稱，新增 `city`（預設名稱「城市幣」），
      `vault-priority` 從舊預設 `LOWEST` 改為 `HIGHEST`。打開 `plugins/FoilaRPG/config.yml` 確認。
    - 資料庫還在 v6，FoilaRPG 進入維護模式（這時**沒有任何 Vault 經濟**，所以不要開放玩家）。
 3. 主控台：
