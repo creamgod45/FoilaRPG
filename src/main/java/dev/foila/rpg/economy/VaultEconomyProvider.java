@@ -17,7 +17,8 @@ import java.util.UUID;
  *
  * <p>注意事項：
  * <ul>
- *   <li>只有已載入的玩家（在線上）有餘額；離線玩家的餘額視為 0，入帳或出帳會得到 FAILURE「帳戶尚未載入」。</li>
+ *   <li>離線玩家的查詢與交易會從資料庫載入帳戶（{@link EconomyBridge#ensureLoaded}，在呼叫端阻塞，通常幾毫秒），
+ *       交易照樣寫進帳本；載入逾時或資料庫錯誤時回傳 FAILURE「帳戶尚未載入」。</li>
  *   <li>每個世界群組各有一種貨幣，不能互換。帶世界參數的方法使用該世界的貨幣；
  *       不帶世界參數的方法使用玩家<b>目前所在世界</b>的貨幣（離線時用最後所在的世界，再不然用預設貨幣）。</li>
  *   <li>{@link #format}、{@link #currencyNameSingular} 等沒有玩家資訊的方法使用預設貨幣的名稱。</li>
@@ -287,7 +288,7 @@ public final class VaultEconomyProvider implements Economy {
     // ---- 內部實作 ----
 
     private boolean hasAccountId(UUID id) {
-        return bridge.balance(id).isPresent();
+        return bridge.ensureLoaded(id);
     }
 
     /** world 為 null 時用玩家目前所在世界的貨幣。 */
@@ -296,12 +297,14 @@ public final class VaultEconomyProvider implements Economy {
     }
 
     private double balanceId(UUID id, String world) {
+        bridge.ensureLoaded(id);
         return Money.toDecimal(bridge.balance(id, currency(id, world)).orElse(0L));
     }
 
     private boolean hasId(UUID id, String world, double amount) {
         try {
             long cents = Money.fromDecimal(amount);
+            bridge.ensureLoaded(id);
             OptionalLong balance = bridge.balance(id, currency(id, world));
             return balance.isPresent() && balance.getAsLong() >= cents;
         } catch (IllegalArgumentException ex) {
@@ -328,6 +331,7 @@ public final class VaultEconomyProvider implements Economy {
             // Vault 的慣例：零元交易視為成功、不改變餘額（例如商店價格為 0）
             return new EconomyResponse(0, balanceId(id, world), ResponseType.SUCCESS, null);
         }
+        bridge.ensureLoaded(id);
         TxResult result = withdraw
                 ? bridge.withdraw(id, currency, cents, "vault-withdraw", SOURCE)
                 : bridge.deposit(id, currency, cents, "vault-deposit", SOURCE);

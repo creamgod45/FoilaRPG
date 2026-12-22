@@ -124,27 +124,137 @@ public final class EconomyService implements EconomyBridge {
     }
 
     /**
-     * 載入玩家的餘額。已載入或載入中時回傳同一個 future，不會重複讀取。
+     * 載入玩家的餘額（玩家上線時呼叫）。已載入或載入中時回傳同一個 future，不會重複讀取。
      * 若上一次登入還有交易未寫完，會等它們寫完才讀取餘額。
      * 失敗時會移除該帳戶，下次上線再試。
+     *
+     * <p>如果帳戶先前因為離線交易被暫時載入（{@link #ensureLoaded}），直接沿用同一份，
+     * 並改為常駐（直到 {@link #unload}），所以線上快取與離線交易永遠是同一份資料，不會衝突。
      */
     public CompletableFuture<Void> load(UUID player) {
+        return loadAccount(player, true).loadFuture;
+    }
+
+    private Account loadAccount(UUID player, boolean pin) {
         boolean[] created = {false};
         @SuppressWarnings("unchecked")
         CompletableFuture<Void>[] previous = new CompletableFuture[1];
-        Account account = accounts.computeIfAbsent(player, id -> {
+        Account account = accounts.compute(player, (id, existing) -> {
+            if (existing != null) {
+                if (pin) {
+                    existing.pinned = true;
+                }
+                return existing;
+            }
             created[0] = true;
             // 與 unload 的 compute 在同一個鍵上互斥，因此看得到最新的未寫完狀態
             previous[0] = draining.get(id);
-            return new Account(id);
+            Account a = new Account(id);
+            a.pinned = pin;
+            return a;
         });
         if (created[0]) {
             CompletableFuture<Void> before = previous[0] == null
                     ? CompletableFuture.completedFuture(null) : previous[0];
             before.thenCompose(ignored -> store.loadBalances(player))
                     .whenComplete((balance, ex) -> onLoaded(account, balance, ex));
+            if (!pin) {
+                scheduleOfflineEviction(account, offlineIdleMs);
+            }
         }
-        return account.loadFuture;
+        return account;
+    }
+
+    /** 離線帳戶：等待載入的最長時間（毫秒）。 */
+    private volatile long offlineLoadTimeoutMs = 3_000L;
+    /** 離線帳戶：最後一次使用後多久移出記憶體（毫秒）。 */
+    private volatile long offlineIdleMs = 60_000L;
+
+    /** 調整離線帳戶的載入逾時與閒置時間（測試用；正式環境用預設值）。 */
+    public void setOfflineAccess(long loadTimeoutMs, long idleMs) {
+        if (loadTimeoutMs < 1 || idleMs < 1) {
+            throw new IllegalArgumentException("逾時與閒置時間必須 >= 1 毫秒");
+        }
+        this.offlineLoadTimeoutMs = loadTimeoutMs;
+        this.offlineIdleMs = idleMs;
+    }
+
+    /**
+     * 確保玩家的帳戶在記憶體中（給 Vault 對離線玩家的查詢與交易使用，例如領地租金、商店付款給離線賣家）。
+     * 已載入就立即回傳；否則從資料庫讀取，<b>在呼叫端阻塞等待</b>最多 {@link #setOfflineAccess 載入逾時}。
+     *
+     * <p>暫時載入的帳戶與線上帳戶走同一份快取與同一套寫入規則（交易照樣寫進帳本、餘額連續性照樣檢查），
+     * 閒置一段時間後自動移出；玩家在這期間上線會直接沿用它。
+     *
+     * @return 帳戶是否可用（逾時或資料庫錯誤時為 false）
+     */
+    @Override
+    public boolean ensureLoaded(UUID player) {
+        Account account = accounts.get(player);
+        if (account == null || !account.loadFuture.isDone()) {
+            account = loadAccount(player, false);
+            try {
+                account.loadFuture.get(offlineLoadTimeoutMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ex) {
+                log.warning("離線玩家 " + player + " 的經濟資料載入失敗或逾時：" + rootMessage(ex));
+                return false;
+            }
+        }
+        synchronized (account) {
+            account.lastUsed = System.currentTimeMillis();
+            return account.loaded && !account.evicted;
+        }
+    }
+
+    /** 暫時載入的帳戶閒置夠久（而且沒有改成常駐）就移出；還在使用就延後再檢查。 */
+    private void scheduleOfflineEviction(Account account, long delayMs) {
+        try {
+            retry.schedule(() -> evictIfIdle(account), delayMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ex) {
+            // 插件關閉中：flushAll 會寫完所有交易
+        }
+    }
+
+    private void evictIfIdle(Account account) {
+        long[] again = {-1};
+        @SuppressWarnings("unchecked")
+        CompletableFuture<Void>[] drained = new CompletableFuture[1];
+        accounts.compute(account.uuid, (id, current) -> {
+            if (current != account) {
+                return current;
+            }
+            synchronized (account) {
+                if (account.pinned) {
+                    return account;
+                }
+                long idle = System.currentTimeMillis() - account.lastUsed;
+                if (!account.loadFuture.isDone() || idle < offlineIdleMs) {
+                    again[0] = Math.max(1, offlineIdleMs - Math.max(0, idle));
+                    return account;
+                }
+                account.evicted = true;
+                drained[0] = drainLocked(account);
+            }
+            if (!drained[0].isDone()) {
+                draining.put(id, drained[0]);
+            }
+            return null;
+        });
+        if (again[0] > 0) {
+            scheduleOfflineEviction(account, again[0]);
+        }
+        if (drained[0] != null) {
+            CompletableFuture<Void> done = drained[0];
+            done.whenComplete((v, ex) -> draining.remove(account.uuid, done));
+        }
+    }
+
+    /** 帳戶目前是否在記憶體中（測試用）。 */
+    boolean cached(UUID player) {
+        return accounts.containsKey(player);
     }
 
     /**
@@ -424,6 +534,10 @@ public final class EconomyService implements EconomyBridge {
         final Map<String, Long> balances = new HashMap<>();
         boolean loaded;
         boolean evicted;
+        /** 玩家上線載入的帳戶（常駐到離線）；false = 為了離線交易暫時載入，閒置後自動移出。 */
+        volatile boolean pinned;
+        /** 暫時載入的帳戶最後一次被使用的時間。 */
+        long lastUsed = System.currentTimeMillis();
         boolean flushing;
         boolean retryPending;
         final List<LedgerEntry> pending = new ArrayList<>();

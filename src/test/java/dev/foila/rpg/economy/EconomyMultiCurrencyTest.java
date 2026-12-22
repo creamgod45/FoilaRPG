@@ -172,6 +172,61 @@ class EconomyMultiCurrencyTest {
         Assertions.assertEquals(250L, store.of("city").get(p));
     }
 
+    @Test
+    void offlinePlayersCanPayAndBePaidThroughVaultWithoutBreakingTheCache() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(pool);
+        EconomyService s = service(store, 0);
+        s.setOfflineAccess(2_000, 100);
+        VaultEconomyProvider vault = new VaultEconomyProvider(s, new CurrencyDef("rpg", "金幣", "金幣", 0));
+        UUID owner = UUID.randomUUID();
+        UUID renter = UUID.randomUUID();
+        store.balances.put(owner, 500L);
+        store.balances.put(renter, 1000L);
+        resolver.remember(owner, "city");        // 房東最後在 city 世界
+
+        // 兩人都離線：租金從 rpg 扣、付給 rpg（帶世界參數，例如領地在冷兵器世界）
+        Assertions.assertEquals(10.0, vault.getBalance(offline(renter)));
+        Assertions.assertTrue(vault.has(offline(renter), 9.99));
+        Assertions.assertEquals(ResponseType.SUCCESS, vault.withdrawPlayer(offline(renter), "world", 3).type);
+        Assertions.assertEquals(ResponseType.SUCCESS, vault.depositPlayer(offline(owner), "world", 3).type);
+        // 不帶世界：用房東最後所在的世界（city）
+        Assertions.assertEquals(ResponseType.SUCCESS, vault.depositPlayer(offline(owner), 1).type);
+        Assertions.assertTrue(vault.hasAccount(offline(owner)));
+
+        s.flushAll().get(WAIT, TimeUnit.SECONDS);
+        Assertions.assertEquals(700L, store.of("rpg").get(renter));
+        Assertions.assertEquals(800L, store.of("rpg").get(owner));
+        Assertions.assertEquals(100L, store.of("city").get(owner));
+        Assertions.assertTrue(store.ledgerOf(owner).stream().allMatch(e -> e.reason().equals("vault-deposit")));
+
+        // 房東在暫時載入期間上線：沿用同一份帳戶並改為常駐，不會再被移出
+        s.load(owner).get(WAIT, TimeUnit.SECONDS);
+        Thread.sleep(400);
+        Assertions.assertTrue(s.cached(owner), "上線的玩家不會被當成閒置的離線帳戶移出");
+        Assertions.assertFalse(s.cached(renter), "閒置的離線帳戶會被移出記憶體");
+        Assertions.assertEquals(800L, s.balance(owner, "rpg").getAsLong());
+
+        // 移出後再交易：重新從資料庫讀，帳本保持連續
+        Assertions.assertEquals(ResponseType.SUCCESS, vault.depositPlayer(offline(renter), "world", 0.5).type);
+        s.flushAll().get(WAIT, TimeUnit.SECONDS);
+        Assertions.assertEquals(750L, store.of("rpg").get(renter));
+        Assertions.assertEquals(0, store.conflicts.get(), "線上快取與離線交易不可產生不連續");
+        Assertions.assertTrue(s.ensureLoaded(renter));
+
+        // 資料庫讀不到：回報失敗，不改任何東西
+        FakeEconomyStore broken = new FakeEconomyStore(pool) {
+            @Override
+            public java.util.concurrent.CompletableFuture<Map<String, Long>> loadBalances(UUID player) {
+                return java.util.concurrent.CompletableFuture.failedFuture(new java.sql.SQLException("down"));
+            }
+        };
+        EconomyService s2 = service(broken, 0);
+        VaultEconomyProvider v2 = new VaultEconomyProvider(s2, "金幣", "金幣");
+        EconomyResponse r = v2.depositPlayer(offline(owner), 1);
+        Assertions.assertEquals(ResponseType.FAILURE, r.type);
+        Assertions.assertEquals("帳戶尚未載入", r.errorMessage);
+    }
+
     private static OfflinePlayer offline(UUID id) {
         return (OfflinePlayer) Proxy.newProxyInstance(OfflinePlayer.class.getClassLoader(),
                 new Class<?>[]{OfflinePlayer.class}, (proxy, method, args) -> switch (method.getName()) {

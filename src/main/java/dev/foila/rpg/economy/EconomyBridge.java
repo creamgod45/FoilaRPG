@@ -53,4 +53,12 @@ public interface EconomyBridge {
 
     /** 世界所屬的貨幣代號。 */
     String currencyOfWorld(String worldName);
+
+    /**
+     * 確保玩家的帳戶已載入；離線玩家會從資料庫讀取，<b>可能阻塞呼叫端</b>（最多幾秒）。
+     * 給需要對離線玩家付款或扣款的整合（例如 Vault）使用。預設實作只回報是否已載入。
+     */
+    default boolean ensureLoaded(UUID player) {
+        return balance(player).isPresent();
+    }
 }

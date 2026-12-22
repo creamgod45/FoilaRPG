@@ -218,7 +218,13 @@ public final class FoilaRPG extends JavaPlugin {
         WorldGroupCurrencyResolver currencyResolver = new WorldGroupCurrencyResolver(worldInventorySettings::groupOf,
                 ecoSettings.currencies().stream().map(CurrencyDef::id).collect(Collectors.toSet()),
                 ecoSettings.defaultCurrency(),
-                id -> java.util.Optional.ofNullable(Bukkit.getPlayer(id)).map(p -> p.getWorld().getName()));
+                id -> java.util.Optional.ofNullable(Bukkit.getPlayer(id)).map(p -> p.getWorld().getName()),
+                id -> {
+                    // 離線玩家：存檔裡的最後位置（Paper API；世界已卸載時當作沒有）
+                    org.bukkit.Location loc = Bukkit.getOfflinePlayer(id).getLocation();
+                    return loc == null || !loc.isWorldLoaded() ? java.util.Optional.empty()
+                            : java.util.Optional.of(loc.getWorld().getName());
+                });
         economy = new EconomyService(new EconomyRepository(database), economyRetry,
                 EconomyService.DEFAULT_RETRY_MS, ecoSettings.currencies(), currencyResolver, getLogger());
         logCurrencies(ecoSettings);

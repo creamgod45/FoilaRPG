@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>可注入：{@link #failNext}（寫入前失敗）與 {@link #ackLostNext}（已寫入，但呼叫端收到失敗，
  * 模擬提交後連線中斷）。
  */
-final class FakeEconomyStore implements EconomyStore {
+class FakeEconomyStore implements EconomyStore {
 
     /** {@link CurrencyDef#LEGACY}（rpg）的餘額；其他貨幣在 {@link #byCurrency}。 */
     final Map<UUID, Long> balances = new ConcurrentHashMap<>();
