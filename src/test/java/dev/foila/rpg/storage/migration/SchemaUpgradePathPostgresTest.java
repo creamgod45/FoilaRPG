@@ -662,7 +662,9 @@ class SchemaUpgradePathPostgresTest {
                     List<Migration> done = e.m().migrateToLatestAndVerify(conn, "test");
                     Assertions.assertEquals(List.of(6), done.stream().map(Migration::version).toList());
 
-                    DbBackupStore.BackupInfo v5 = onlyBackup(e);
+                    List<DbBackupStore.BackupInfo> backups = e.m().listBackups();
+                    Assertions.assertEquals(2, backups.size(), "建到 v5 時一份（v0），升 v6 前一份（v5）");
+                    DbBackupStore.BackupInfo v5 = backups.get(0);
                     Assertions.assertEquals(5, v5.schemaVersion());
                     Assertions.assertEquals(List.of(), e.m().backupStore().verifyFiles(v5));
                     Assertions.assertTrue(v5.tables().stream().anyMatch(t -> t.table().equals("foila_player") && t.rows() == 1));
