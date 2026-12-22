@@ -9,6 +9,8 @@ import dev.foila.rpg.bag.BagRepository;
 import dev.foila.rpg.bag.BagService;
 import dev.foila.rpg.bag.BagSettings;
 import dev.foila.rpg.boss.BossService;
+import dev.foila.rpg.client.GameModeSwitcher;
+import dev.foila.rpg.client.GameModeSwitcherSettings;
 import dev.foila.rpg.command.FoilaCommand;
 import dev.foila.rpg.command.DbCommand;
 import dev.foila.rpg.config.migration.ConfigFileMigrator;
@@ -107,10 +109,14 @@ public final class FoilaRPG extends JavaPlugin {
             settings = Settings.load(getConfig(), System.getenv());
             worldInventorySettings = WorldInventoryConfig.load(getConfig());
             bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
+            GameModeSwitcherSettings switcherSettings = GameModeSwitcherSettings.load(getConfig());
             classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
             skills = Settings.loadSkills(
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds);
+
+            // F3+F4 切換器權限不碰資料庫，維護模式下也照常運作（管理員處理問題時用得到）
+            GameModeSwitcher.start(this, switcherSettings, getLogger());
 
             database = new Database(settings.db());
             SchemaMigrator migrator = database.migrator();

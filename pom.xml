@@ -60,6 +60,14 @@
             </exclusions>
         </dependency>
 
+        <!-- LuckPerms API：伺服器提供，不打包（只用來接權限變動事件，沒裝也能運作） -->
+        <dependency>
+            <groupId>net.luckperms</groupId>
+            <artifactId>api</artifactId>
+            <version>5.4</version>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- 連線池（打包進插件） -->
         <dependency>
             <groupId>com.zaxxer</groupId>

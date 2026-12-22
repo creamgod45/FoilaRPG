@@ -3,7 +3,7 @@ version: 0.1.0-mvp
 main: dev.foila.rpg.FoilaRPG
 api-version: '1.21'
 folia-supported: true
-softdepend: [Vault, EliteMobs, MythicMobs, WorldManager]
+softdepend: [Vault, EliteMobs, MythicMobs, WorldManager, LuckPerms]
 description: 荒野冒險核心 RPG：六大基礎屬性、職業、技能樹、Boss 與壓測。
 author: Laifu
 commands:
@@ -32,3 +32,6 @@ permissions:
   foila.admin.bag:
     description: 發提袋、查提袋、強制解鎖
     default: op
+  foila.client.gamemodeswitcher:
+    description: 讓遊戲端開啟 F3+F4 遊戲模式切換器（只改遊戲端看到的 OP 等級；真的切換仍需要 minecraft.command.gamemode）
+    default: false

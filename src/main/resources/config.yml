@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 9）
+# FoilaRPG 設定（config-version 10）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 9
+config-version: 10
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -171,6 +171,15 @@ bags:
       groups: []
   # 不能放進提袋的物品材質（例如 SHULKER_BOX）；提袋本身一律不能放進提袋
   deny-materials: []
+
+# 遊戲端功能
+client:
+  # F3+F4 遊戲模式切換器：有 foila.client.gamemodeswitcher 權限的非 OP 玩家，遊戲端會收到 OP 等級 2，
+  # 所以能開啟切換器（伺服器不會把玩家當成 OP）。真的切換時伺服器仍檢查 minecraft.command.gamemode。
+  gamemode-switcher:
+    enabled: true
+    # 每隔幾秒重新確認一次線上玩家（例如被 deop 後補送）；0 = 關閉。LuckPerms 權限變動會立即處理
+    resync-seconds: 30
 
 classes:
   warrior:
