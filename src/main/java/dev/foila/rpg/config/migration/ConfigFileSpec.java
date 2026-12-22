@@ -43,7 +43,8 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
             new ConfigV6CombatAndDbTimeout(),
             new ConfigV7EliteMobsBridge(),
             new ConfigV8MythicMobsBridge(),
-            new ConfigV9WorldInventoriesAndBags()));
+            new ConfigV9WorldInventoriesAndBags(),
+            new ConfigV10SplitCurrencies()));
 
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(

@@ -50,6 +50,7 @@ public final class SchemaVerifier {
             new Col("foila_economy_account", "uuid", "uuid", true),
             new Col("foila_economy_account", "balance_cents", "bigint", true),
             new Col("foila_economy_account", "updated_at", "timestamp with time zone", true),
+            new Col("foila_economy_account", "currency", "character varying", true),
 
             new Col("foila_economy_ledger", "id", "bigint", true),
             new Col("foila_economy_ledger", "tx_id", "uuid", true),
@@ -59,6 +60,7 @@ public final class SchemaVerifier {
             new Col("foila_economy_ledger", "reason", "character varying", true),
             new Col("foila_economy_ledger", "source_plugin", "character varying", true),
             new Col("foila_economy_ledger", "created_at", "timestamp with time zone", true),
+            new Col("foila_economy_ledger", "currency", "character varying", true),
 
             new Col("foila_world_inventory", "uuid", "uuid", true),
             new Col("foila_world_inventory", "group_id", "character varying", true),
@@ -84,7 +86,7 @@ public final class SchemaVerifier {
             "foila_schema_version", List.of(Set.of("version")),
             "foila_player", List.of(Set.of("uuid")),
             "foila_player_skill", List.of(Set.of("uuid", "skill_id")),
-            "foila_economy_account", List.of(Set.of("uuid")),
+            "foila_economy_account", List.of(Set.of("uuid", "currency")),
             "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id")),
             "foila_world_inventory", List.of(Set.of("uuid", "group_id")),
             "foila_bag", List.of(Set.of("bag_id"))

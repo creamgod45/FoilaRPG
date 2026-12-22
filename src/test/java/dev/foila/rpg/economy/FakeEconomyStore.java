@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class FakeEconomyStore implements EconomyStore {
 
+    /** {@link CurrencyDef#LEGACY}（rpg）的餘額；其他貨幣在 {@link #byCurrency}。 */
     final Map<UUID, Long> balances = new ConcurrentHashMap<>();
+    final Map<String, Map<UUID, Long>> byCurrency = new ConcurrentHashMap<>(Map.of(CurrencyDef.LEGACY, balances));
     final List<LedgerEntry> ledger = Collections.synchronizedList(new ArrayList<>());
     final AtomicInteger failNext = new AtomicInteger();
     final AtomicInteger ackLostNext = new AtomicInteger();
@@ -42,6 +44,24 @@ final class FakeEconomyStore implements EconomyStore {
     }
 
     @Override
+    public CompletableFuture<Map<String, Long>> loadBalances(UUID player) {
+        return CompletableFuture.supplyAsync(() -> {
+            Map<String, Long> out = new java.util.HashMap<>();
+            byCurrency.forEach((c, m) -> {
+                Long b = m.get(player);
+                if (b != null) {
+                    out.put(c, b);
+                }
+            });
+            return out;
+        }, pool);
+    }
+
+    Map<UUID, Long> of(String currency) {
+        return byCurrency.computeIfAbsent(currency, k -> new ConcurrentHashMap<>());
+    }
+
+    @Override
     public CompletableFuture<Void> persist(UUID player, List<LedgerEntry> entries) {
         return CompletableFuture.runAsync(() -> {
             if (failNext.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
@@ -56,18 +76,32 @@ final class FakeEconomyStore implements EconomyStore {
                 while (written < entries.size() && existing.contains(entries.get(written).txId())) {
                     written++;
                 }
-                long actual = balances.getOrDefault(player, 0L);
                 if (written < entries.size()) {
-                    long expected = written == 0
-                            ? entries.get(0).balanceAfterCents() - entries.get(0).amountCents()
-                            : entries.get(written - 1).balanceAfterCents();
-                    if (actual != expected) {
-                        conflicts.incrementAndGet();
-                        throw new CompletionException(new LedgerConflictException(
-                                "餘額 " + actual + " 與預期 " + expected + " 不連續"));
+                    Map<String, Long> expected = new java.util.LinkedHashMap<>();
+                    Map<String, Long> lastWritten = new java.util.HashMap<>();
+                    Map<String, Long> last = new java.util.LinkedHashMap<>();
+                    for (int i = 0; i < entries.size(); i++) {
+                        LedgerEntry e = entries.get(i);
+                        if (i < written) {
+                            lastWritten.put(e.currency(), e.balanceAfterCents());
+                        } else if (!expected.containsKey(e.currency())) {
+                            Long prev = lastWritten.get(e.currency());
+                            expected.put(e.currency(), prev != null ? prev : e.balanceAfterCents() - e.amountCents());
+                        }
+                        last.put(e.currency(), e.balanceAfterCents());
+                    }
+                    for (Map.Entry<String, Long> e : expected.entrySet()) {
+                        long actual = of(e.getKey()).getOrDefault(player, 0L);
+                        if (actual != e.getValue()) {
+                            conflicts.incrementAndGet();
+                            throw new CompletionException(new LedgerConflictException(
+                                    e.getKey() + " 餘額 " + actual + " 與預期 " + e.getValue() + " 不連續"));
+                        }
                     }
                     ledger.addAll(entries.subList(written, entries.size()));
-                    balances.put(player, entries.get(entries.size() - 1).balanceAfterCents());
+                    for (String c : expected.keySet()) {
+                        of(c).put(player, last.get(c));
+                    }
                 }
             }
             if (ackLostNext.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {

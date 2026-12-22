@@ -10,6 +10,8 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 
+import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -19,11 +21,18 @@ public final class PlayerListener implements Listener {
     private final ProfileService profiles;
     private final EconomyService economy;
     private final Logger log;
+    private final BiConsumer<UUID, String> lastWorld;
 
     public PlayerListener(ProfileService profiles, EconomyService economy, Logger log) {
+        this(profiles, economy, log, (id, world) -> { });
+    }
+
+    /** @param lastWorld 玩家離線時呼叫（UUID、最後所在世界），給貨幣判斷離線玩家用 */
+    public PlayerListener(ProfileService profiles, EconomyService economy, Logger log, BiConsumer<UUID, String> lastWorld) {
         this.profiles = profiles;
         this.economy = economy;
         this.log = log;
+        this.lastWorld = lastWorld;
     }
 
     @EventHandler(priority = EventPriority.NORMAL)
@@ -44,6 +53,7 @@ public final class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         Player p = event.getPlayer();
+        lastWorld.accept(p.getUniqueId(), p.getWorld().getName());
         profiles.unload(p.getUniqueId()).exceptionally(ex -> {
             log.log(Level.SEVERE, "儲存玩家 " + p.getName() + " 的資料失敗", ex);
             return null;

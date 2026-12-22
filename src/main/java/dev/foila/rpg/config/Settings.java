@@ -6,7 +6,9 @@ import dev.foila.rpg.core.PrimaryAttribute;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
 import dev.foila.rpg.core.StatModifier;
+import dev.foila.rpg.economy.CurrencyDef;
 import dev.foila.rpg.economy.Money;
+import dev.foila.rpg.economy.cmi.CmiImportSettings;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.ServicePriority;
@@ -146,14 +148,46 @@ public record Settings(
     ) {
     }
 
-    /** 經濟設定。金額在設定檔以貨幣單位書寫，載入後換算為分。 */
+    /**
+     * 經濟設定。金額在設定檔以貨幣單位書寫，載入後換算為分。
+     *
+     * @param currencies      所有貨幣（設定檔順序）；代號與世界群組相同
+     * @param defaultCurrency 世界群組沒有同名貨幣時使用的貨幣
+     * @param registerVault   是否向 Vault 註冊
+     * @param vaultPriority   Vault 提供者優先級
+     * @param payMinCents     /foilapay 的最低金額（分）
+     * @param cmiImport       一次性 CMI 餘額匯入的設定
+     */
     public record EconomySettings(
-            String currencySingular,
-            String currencyPlural,
-            long startingBalanceCents,
+            List<CurrencyDef> currencies,
+            String defaultCurrency,
             boolean registerVault,
-            ServicePriority vaultPriority
+            ServicePriority vaultPriority,
+            long payMinCents,
+            CmiImportSettings cmiImport
     ) {
+        public EconomySettings {
+            currencies = List.copyOf(currencies);
+        }
+
+        public CurrencyDef defaultCurrencyDef() {
+            return currencies.stream().filter(c -> c.id().equals(defaultCurrency)).findFirst().orElseThrow();
+        }
+
+        /** 預設貨幣的單數名稱。 */
+        public String currencySingular() {
+            return defaultCurrencyDef().singular();
+        }
+
+        /** 預設貨幣的複數名稱。 */
+        public String currencyPlural() {
+            return defaultCurrencyDef().plural();
+        }
+
+        /** 預設貨幣的初始餘額（分）。 */
+        public long startingBalanceCents() {
+            return defaultCurrencyDef().startingBalanceCents();
+        }
     }
 
     /** config.yml 目前的版本；遷移步驟在 {@code config.migration.ConfigFileSpec#CONFIG}。 */
@@ -310,24 +344,44 @@ public record Settings(
             problems.add("缺少 economy 區段");
             return null;
         }
-        String singular = e.getString("currency-singular", "金幣");
-        String plural = e.getString("currency-plural", "金幣");
-        if (singular == null || singular.isBlank() || plural == null || plural.isBlank()) {
-            problems.add("economy.currency-singular 與 currency-plural 不可為空");
-        }
-        double start = e.getDouble("starting-balance", 0);
-        long startCents = 0;
-        if (start < 0) {
-            problems.add("economy.starting-balance 不可為負數");
+        List<CurrencyDef> currencies = new ArrayList<>();
+        ConfigurationSection cs = e.getConfigurationSection("currencies");
+        if (cs == null) {
+            // 分貨幣前（config v9 以前）的寫法：只有一種貨幣，代號 rpg
+            CurrencyDef legacy = currency(CurrencyDef.LEGACY, e.getString("currency-singular", "金幣"),
+                    e.getString("currency-plural", "金幣"), e.getDouble("starting-balance", 0), "economy", problems);
+            if (legacy != null) {
+                currencies.add(legacy);
+            }
         } else {
-            try {
-                startCents = Money.fromDecimal(start);
-            } catch (IllegalArgumentException ex) {
-                problems.add("economy.starting-balance 無效：" + ex.getMessage());
+            for (String id : cs.getKeys(false)) {
+                ConfigurationSection c = cs.getConfigurationSection(id);
+                String path = "economy.currencies." + id;
+                if (c == null) {
+                    problems.add(path + " 必須是區段（singular、plural、starting-balance）");
+                    continue;
+                }
+                if (!CurrencyDef.ID.matcher(id).matches()) {
+                    problems.add(path + "：貨幣代號只能用小寫英數、底線、連字號（1 到 32 字），且要與世界群組名稱相同");
+                    continue;
+                }
+                CurrencyDef def = currency(id, c.getString("singular"), c.getString("plural", c.getString("singular")),
+                        c.getDouble("starting-balance", 0), path, problems);
+                if (def != null) {
+                    currencies.add(def);
+                }
+            }
+            if (currencies.isEmpty() && problems.stream().noneMatch(p -> p.startsWith("economy.currencies"))) {
+                problems.add("economy.currencies 至少要有一種貨幣");
             }
         }
-        ServicePriority priority = ServicePriority.Lowest;
-        String raw = e.getString("vault-priority", "LOWEST");
+        String defaultCurrency = String.valueOf(e.getString("default-currency", CurrencyDef.LEGACY)).trim();
+        if (!currencies.isEmpty() && currencies.stream().noneMatch(c -> c.id().equals(defaultCurrency))) {
+            problems.add("economy.default-currency 的 " + defaultCurrency + " 不在 economy.currencies 裡");
+        }
+
+        ServicePriority priority = ServicePriority.Highest;
+        String raw = e.getString("vault-priority", "HIGHEST");
         Optional<ServicePriority> parsed = Optional.empty();
         for (ServicePriority p : ServicePriority.values()) {
             if (p.name().equalsIgnoreCase(raw == null ? "" : raw.trim())) {
@@ -339,7 +393,49 @@ public record Settings(
         } else {
             problems.add("economy.vault-priority 必須是 LOWEST、LOW、NORMAL、HIGH 或 HIGHEST");
         }
-        return new EconomySettings(singular, plural, startCents, e.getBoolean("register-vault", true), priority);
+
+        long payMin = 1;
+        double payMinRaw = e.getDouble("pay.min-amount", 0.01);
+        try {
+            payMin = Money.fromDecimal(payMinRaw);
+            if (payMin < 1) {
+                problems.add("economy.pay.min-amount 至少 0.01");
+            }
+        } catch (IllegalArgumentException ex) {
+            problems.add("economy.pay.min-amount 無效：" + ex.getMessage());
+        }
+
+        CmiImportSettings cmi = CmiImportSettings.load(e.getConfigurationSection("cmi-import"), problems);
+        if (cmi != null && !currencies.isEmpty() && currencies.stream().noneMatch(c -> c.id().equals(cmi.targetCurrency()))) {
+            problems.add("economy.cmi-import.target-currency 的 " + cmi.targetCurrency() + " 不在 economy.currencies 裡");
+        }
+        if (currencies.isEmpty()) {
+            return null;
+        }
+        return new EconomySettings(currencies, defaultCurrency, e.getBoolean("register-vault", true), priority,
+                payMin, cmi);
+    }
+
+    private static CurrencyDef currency(String id, String singular, String plural, double start, String path,
+                                        List<String> problems) {
+        boolean ok = true;
+        if (singular == null || singular.isBlank() || plural == null || plural.isBlank()) {
+            problems.add(path + " 的貨幣名稱（singular、plural）不可為空");
+            ok = false;
+        }
+        long startCents = 0;
+        if (start < 0) {
+            problems.add(path + ".starting-balance 不可為負數");
+            ok = false;
+        } else {
+            try {
+                startCents = Money.fromDecimal(start);
+            } catch (IllegalArgumentException ex) {
+                problems.add(path + ".starting-balance 無效：" + ex.getMessage());
+                ok = false;
+            }
+        }
+        return ok ? new CurrencyDef(id, singular.trim(), plural.trim(), startCents) : null;
     }
 
     /** 讀取 attributes 區段：每個衍生數值的 base、coef（基礎屬性係數）、min、max，以及戰鬥常數。 */
