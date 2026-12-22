@@ -14,10 +14,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -27,6 +30,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -619,6 +623,68 @@ class SchemaUpgradePathPostgresTest {
             }
             List<String> index = Files.readAllLines(e.backups.resolve("backup-index.tsv"));
             Assertions.assertEquals(ids.size() + 1, index.size(), "每份備份在清單中一列");
+        }
+    }
+
+    // ---------------------------------------------------------------- 驅動程式來自別的類別載入器
+
+    /**
+     * 正式服重現：v5 有資料，連線來自「另一份」PostgreSQL 驅動程式（別的插件帶的、或熱重載前的舊類別載入器），
+     * 它實作的 {@code org.postgresql.PGConnection} 與插件自己的不是同一個類別，
+     * {@code unwrap(PGConnection.class)} 會丟出 Cannot unwrap to org.postgresql.PGConnection。
+     * 備份（COPY 匯出）、升到 v6、用備份還原（COPY 匯入）都必須照常完成。
+     */
+    @Test
+    void fromV5WithData_backupUpgradeAndRestore_whenDriverIsFromAnotherClassLoader() throws Exception {
+        try (Env e = new Env("foila_mig_v5_isolated")) {
+            e.q(conn -> e.m().migrate(conn, MigrateRequest.parse(List.of("--to", "5")), "test"));
+            e.exec(SEED_PLAYER, SEED_SKILL,
+                    "INSERT INTO foila_economy_account (uuid, balance_cents) VALUES ('" + P1 + "', 1500)",
+                    "INSERT INTO foila_economy_ledger (tx_id, uuid, amount_cents, balance_after_cents, reason, source_plugin, created_at)"
+                            + " VALUES (gen_random_uuid(), '" + P1 + "', 1000, 1000, 'mob-drop', 'test', now()),"
+                            + " (gen_random_uuid(), '" + P1 + "', 500, 1500, 'mob-drop', 'test', now())");
+
+            URL driverJar = org.postgresql.Driver.class.getProtectionDomain().getCodeSource().getLocation();
+            try (URLClassLoader other = new URLClassLoader(new URL[]{driverJar}, ClassLoader.getPlatformClassLoader())) {
+                Driver driver = (Driver) Class.forName("org.postgresql.Driver", true, other)
+                        .getDeclaredConstructor().newInstance();
+                Assertions.assertNotSame(org.postgresql.Driver.class, driver.getClass(), "必須是另一份驅動程式");
+                Properties props = new Properties();
+                props.setProperty("user", user);
+                props.setProperty("password", password);
+                String u = url + (url.contains("?") ? "&" : "?") + "currentSchema=" + e.schema;
+                try (Connection conn = driver.connect(u, props)) {
+                    Assertions.assertFalse(conn instanceof org.postgresql.PGConnection);
+                    SQLException old = Assertions.assertThrows(SQLException.class,
+                            () -> conn.unwrap(org.postgresql.PGConnection.class), "重現正式服的錯誤");
+                    Assertions.assertTrue(old.getMessage().contains("Cannot unwrap"), old.getMessage());
+
+                    List<Migration> done = e.m().migrateToLatestAndVerify(conn, "test");
+                    Assertions.assertEquals(List.of(6), done.stream().map(Migration::version).toList());
+
+                    DbBackupStore.BackupInfo v5 = onlyBackup(e);
+                    Assertions.assertEquals(5, v5.schemaVersion());
+                    Assertions.assertEquals(List.of(), e.m().backupStore().verifyFiles(v5));
+                    Assertions.assertTrue(v5.tables().stream().anyMatch(t -> t.table().equals("foila_player") && t.rows() == 1));
+                    Assertions.assertTrue(v5.tables().stream().anyMatch(t -> t.table().equals("foila_economy_ledger") && t.rows() == 2));
+
+                    // 用 v5 的備份回退並還原（COPY 匯入也走同一條路）
+                    e.exec("UPDATE foila_economy_account SET balance_cents = 1");
+                    e.exec("DELETE FROM foila_player_skill");
+                    SchemaMigrator.RollbackOutcome r = e.m().rollback(conn, 5, true, false, v5.id(), "test");
+                    Assertions.assertEquals(v5.id(), r.plan().restore().id());
+                    Assertions.assertEquals((Integer) 5, e.m().status(conn).current());
+                    Assertions.assertEquals(1500, e.count("SELECT balance_cents FROM foila_economy_account"));
+                    Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player_skill WHERE skill_id = 'iron_skin'"));
+
+                    e.m().migrateToLatestAndVerify(conn, "test");
+                }
+            }
+            Assertions.assertEquals(reference(), structure(e));
+            Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player WHERE level = 7 AND xp = 1234"));
+            Assertions.assertEquals(2, e.count("SELECT COUNT(*) FROM foila_economy_ledger"));
+            Assertions.assertTrue(e.log().contains("執行前備份（v5"), e.log());
+            Assertions.assertTrue(e.log().contains("v6 V6WorldInventoriesAndBags：成功"), e.log());
         }
     }
 }

@@ -2,13 +2,14 @@ package dev.foila.rpg.storage.migration;
 
 import dev.foila.rpg.migration.BackupIndex;
 import org.postgresql.PGConnection;
-import org.postgresql.copy.CopyManager;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -136,7 +137,7 @@ public final class DbBackupStore {
             try (Statement st = conn.createStatement()) {
                 st.execute("SET TRANSACTION READ ONLY");
             }
-            CopyManager copy = copyManager(conn);
+            PgCopy copy = pgCopy(conn);
             for (String table : listTables(conn)) {
                 Path file = dir.resolve(table + ".csv");
                 long rows;
@@ -237,7 +238,7 @@ public final class DbBackupStore {
         try (Statement st = conn.createStatement()) {
             st.execute("TRUNCATE TABLE " + String.join(", ", data.stream().map(TableBackup::table).toList()));
         }
-        CopyManager copy = copyManager(conn);
+        PgCopy copy = pgCopy(conn);
         for (TableBackup t : data) {
             try (InputStream in = Files.newInputStream(info.dir().resolve(t.file()))) {
                 long rows = copy.copyIn("COPY " + t.table() + " (" + String.join(", ", t.columns())
@@ -314,8 +315,124 @@ public final class DbBackupStore {
         }
     }
 
-    private static CopyManager copyManager(Connection conn) throws SQLException {
-        return conn.unwrap(PGConnection.class).getCopyAPI();
+    /** PostgreSQL COPY 的最小介面：同時支援「與插件同一份」和「別的類別載入器載入」的驅動程式連線。 */
+    interface PgCopy {
+        long copyOut(String sql, OutputStream out) throws SQLException, IOException;
+
+        long copyIn(String sql, InputStream in) throws SQLException, IOException;
+    }
+
+    /**
+     * 取得連線的 COPY API。
+     * <p>
+     * 不能只用 {@code conn.unwrap(PGConnection.class)}：伺服器上若有別的插件也帶了未搬移套件名稱的
+     * PostgreSQL 驅動程式（或插件被熱重載過），連線池拿到的實際連線可能來自另一個類別載入器，
+     * 它實作的是「另一份」{@code org.postgresql.PGConnection}，unwrap 會失敗
+     * （Cannot unwrap to org.postgresql.PGConnection）。這時改用反射，呼叫那份驅動程式自己的
+     * {@code getCopyAPI()}、{@code copyOut}、{@code copyIn}。
+     */
+    static PgCopy pgCopy(Connection conn) throws SQLException {
+        Connection raw = conn.isWrapperFor(Connection.class) ? conn.unwrap(Connection.class) : conn;
+        if (raw instanceof PGConnection pg) {
+            var api = pg.getCopyAPI();
+            return new PgCopy() {
+                @Override
+                public long copyOut(String sql, OutputStream out) throws SQLException, IOException {
+                    return api.copyOut(sql, out);
+                }
+
+                @Override
+                public long copyIn(String sql, InputStream in) throws SQLException, IOException {
+                    return api.copyIn(sql, in);
+                }
+            };
+        }
+        return reflectiveCopy(raw);
+    }
+
+    /** 不經過插件自己的 PostgreSQL 類別，直接用連線所屬驅動程式的 COPY API（測試也直接呼叫）。 */
+    static PgCopy reflectiveCopy(Connection raw) throws SQLException {
+        Object api;
+        Method out;
+        Method in;
+        try {
+            Method getCopyApi = publicMethod(raw.getClass(), "getCopyAPI");
+            if (getCopyApi == null) {
+                throw new SQLException("連線不是 PostgreSQL 連線，無法使用 COPY：" + raw.getClass().getName());
+            }
+            api = getCopyApi.invoke(raw);
+            out = publicMethod(api.getClass(), "copyOut", String.class, OutputStream.class);
+            in = publicMethod(api.getClass(), "copyIn", String.class, InputStream.class);
+            if (out == null || in == null) {
+                throw new SQLException("PostgreSQL 驅動程式的 CopyManager 缺少 copyOut/copyIn：" + api.getClass().getName());
+            }
+        } catch (IllegalAccessException ex) {
+            throw new SQLException("無法存取 PostgreSQL COPY API：" + ex.getMessage(), ex);
+        } catch (InvocationTargetException ex) {
+            throw asSql(ex.getCause());
+        }
+        Object copyApi = api;
+        return new PgCopy() {
+            @Override
+            public long copyOut(String sql, OutputStream o) throws SQLException, IOException {
+                return invokeCopy(out, copyApi, sql, o);
+            }
+
+            @Override
+            public long copyIn(String sql, InputStream i) throws SQLException, IOException {
+                return invokeCopy(in, copyApi, sql, i);
+            }
+        };
+    }
+
+    /** 在類別本身或它實作的公開介面上找公開方法（實作類別可能不是 public）。 */
+    private static Method publicMethod(Class<?> type, String name, Class<?>... params) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            if (java.lang.reflect.Modifier.isPublic(c.getModifiers())) {
+                try {
+                    return c.getMethod(name, params);
+                } catch (NoSuchMethodException ignored) {
+                    // 繼續往上找
+                }
+            }
+            for (Class<?> i : c.getInterfaces()) {
+                if (java.lang.reflect.Modifier.isPublic(i.getModifiers())) {
+                    try {
+                        return i.getMethod(name, params);
+                    } catch (NoSuchMethodException ignored) {
+                        // 換下一個介面
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static long invokeCopy(Method m, Object api, String sql, Object stream) throws SQLException, IOException {
+        try {
+            return ((Number) m.invoke(api, sql, stream)).longValue();
+        } catch (IllegalAccessException ex) {
+            throw new SQLException("無法存取 PostgreSQL COPY API：" + ex.getMessage(), ex);
+        } catch (InvocationTargetException ex) {
+            Throwable c = ex.getCause();
+            if (c instanceof IOException io) {
+                throw io;
+            }
+            throw asSql(c);
+        }
+    }
+
+    private static SQLException asSql(Throwable t) {
+        if (t instanceof SQLException sql) {
+            return sql;
+        }
+        if (t instanceof RuntimeException rt) {
+            throw rt;
+        }
+        if (t instanceof Error err) {
+            throw err;
+        }
+        return new SQLException(String.valueOf(t), t);
     }
 
     private void writeManifest(BackupInfo info) throws IOException {
