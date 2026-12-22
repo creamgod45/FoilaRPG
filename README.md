@@ -60,7 +60,7 @@ FoilaRPG 提供兩邊共用的屬性與戰鬥結算，並依世界分組管理�
 |---|---|---|
 | `/foila status` | 自己的等級、職業、屬性與衍生數值 | `foila.use`（所有人） |
 | `/foila class <職業>` | 選擇職業 | `foila.use` |
-| `/foila attr <屬性> [點數]` | 分配屬性點 | `foila.use` |
+| `/foila attr <STR\|VIT\|AGI\|DEX\|INT\|LUK>` | 分配一點屬性點 | `foila.use` |
 | `/foila skills`、`/foila unlock <技能>` | 查看與解鎖技能 | `foila.use` |
 | `/foila boss <spawn\|status>` | 召喚與查看測試 Boss | `foila.admin`（OP） |
 | `/foila bench` | 壓測 | `foila.admin`（OP） |
