@@ -99,6 +99,13 @@ class ConfigDefaultsTest {
     void eliteMobsDefaultsAreNeutralAndBadValuesAreRejected() throws Exception {
         Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
         Assertions.assertEquals(Settings.EliteMobsSettings.DEFAULTS, s.elitemobs());
+        Assertions.assertEquals(Settings.MythicMobsSettings.DEFAULTS, s.mythicmobs());
+
+        YamlConfiguration badMythic = resource("config.yml");
+        badMythic.set("mythicmobs.damage-to-mob-multiplier", -0.5);
+        var mex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(badMythic, Map.of("FOILA_DB_PASSWORD", "test-only")));
+        Assertions.assertTrue(mex.getMessage().contains("mythicmobs.damage-to-mob-multiplier"), mex.getMessage());
 
         YamlConfiguration missing = resource("config.yml");
         missing.set("elitemobs", null);

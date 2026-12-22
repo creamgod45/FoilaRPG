@@ -20,6 +20,7 @@ import dev.foila.rpg.economy.EconomyService;
 import dev.foila.rpg.economy.VaultEconomyProvider;
 import dev.foila.rpg.listener.CombatListener;
 import dev.foila.rpg.listener.EliteMobsDamageBridge;
+import dev.foila.rpg.listener.MythicMobsDamageBridge;
 import dev.foila.rpg.listener.PlayerListener;
 import dev.foila.rpg.service.AttributeApplier;
 import dev.foila.rpg.service.ProfileService;
@@ -185,9 +186,18 @@ public final class FoilaRPG extends JavaPlugin {
         // EliteMobs 傷害整合（方案 C）：有安裝 EliteMobs 時，玩家與精英怪之間的傷害改由橋接結算
         java.util.Optional<EliteMobsDamageBridge> eliteBridge =
                 EliteMobsDamageBridge.register(this, profiles, settings.elitemobs(), getLogger());
-        getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings,
-                eliteBridge.<java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent>>map(
-                        b -> b::involvesElite).orElse(e -> false)), this);
+        // MythicMobs 傷害整合：MythicMobs 算好基礎傷害，核心做最後結算
+        java.util.Optional<MythicMobsDamageBridge> mythicBridge =
+                MythicMobsDamageBridge.register(this, profiles, settings.mythicmobs(), getLogger());
+        java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent> handledElsewhere = e -> false;
+        if (eliteBridge.isPresent()) {
+            handledElsewhere = handledElsewhere.or(eliteBridge.get()::involvesElite);
+        }
+        if (mythicBridge.isPresent()) {
+            handledElsewhere = handledElsewhere.or(mythicBridge.get()::involvesMythicMob);
+        }
+        getServer().getPluginManager().registerEvents(
+                new CombatListener(boss, profiles, settings, handledElsewhere), this);
 
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
         getCommand("foila").setExecutor(cmd);

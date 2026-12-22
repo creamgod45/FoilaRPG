@@ -38,7 +38,8 @@ public record Settings(
         BossSettings boss,
         EconomySettings economy,
         MigrationSettings migration,
-        EliteMobsSettings elitemobs
+        EliteMobsSettings elitemobs,
+        MythicMobsSettings mythicmobs
 ) {
 
     /** 沒有 EliteMobs 設定的舊呼叫端與測試使用預設值。 */
@@ -46,7 +47,18 @@ public record Settings(
                     long defaultMobXp, Map<String, Long> mobXp, int autosaveSeconds, List<RpgClass> classes,
                     Formulas formulas, BossSettings boss, EconomySettings economy, MigrationSettings migration) {
         this(db, levelCap, xpBaseStep, xpPerLevelStep, skillPointsPerLevel, defaultMobXp, mobXp, autosaveSeconds,
-                classes, formulas, boss, economy, migration, EliteMobsSettings.DEFAULTS);
+                classes, formulas, boss, economy, migration, EliteMobsSettings.DEFAULTS, MythicMobsSettings.DEFAULTS);
+    }
+
+    /**
+     * MythicMobs 傷害整合設定：MythicMobs 算好基礎傷害（怪物攻擊力、技能），核心做最後結算。
+     *
+     * @param enabled                  有安裝 MythicMobs 時是否由核心做最後結算
+     * @param damageToMobMultiplier    玩家打 MythicMobs 怪的最終倍率
+     * @param damageToPlayerMultiplier MythicMobs 怪打玩家的最終倍率
+     */
+    public record MythicMobsSettings(boolean enabled, double damageToMobMultiplier, double damageToPlayerMultiplier) {
+        public static final MythicMobsSettings DEFAULTS = new MythicMobsSettings(true, 1.0, 1.0);
     }
 
     /** 精英怪打玩家時，基礎傷害取自哪裡。 */
@@ -237,6 +249,7 @@ public record Settings(
         }
         boolean maintenance = cfg.getBoolean("database.migration.maintenance", false);
         EliteMobsSettings elitemobs = loadEliteMobs(cfg, problems);
+        MythicMobsSettings mythicmobs = loadMythicMobs(cfg, problems);
 
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException(String.join("；", problems));
@@ -247,7 +260,22 @@ public record Settings(
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
                 List.copyOf(classes), formulas, boss, economy, new MigrationSettings(mode, maintenance),
-                elitemobs);
+                elitemobs, mythicmobs);
+    }
+
+    private static MythicMobsSettings loadMythicMobs(FileConfiguration cfg, List<String> problems) {
+        MythicMobsSettings d = MythicMobsSettings.DEFAULTS;
+        ConfigurationSection m = cfg.getConfigurationSection("mythicmobs");
+        if (m == null) {
+            return d;
+        }
+        boolean enabled = m.getBoolean("enabled", d.enabled());
+        double toMob = m.getDouble("damage-to-mob-multiplier", d.damageToMobMultiplier());
+        double toPlayer = m.getDouble("damage-to-player-multiplier", d.damageToPlayerMultiplier());
+        if (!(toMob >= 0) || !(toPlayer >= 0) || !Double.isFinite(toMob) || !Double.isFinite(toPlayer)) {
+            problems.add("mythicmobs.damage-to-mob-multiplier 與 damage-to-player-multiplier 必須是 0 以上的數字");
+        }
+        return new MythicMobsSettings(enabled, toMob, toPlayer);
     }
 
     private static EliteMobsSettings loadEliteMobs(FileConfiguration cfg, List<String> problems) {

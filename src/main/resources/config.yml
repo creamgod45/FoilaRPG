@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 7）
+# FoilaRPG 設定（config-version 8）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 7
+config-version: 8
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -118,6 +118,15 @@ elitemobs:
   damage-to-player-multiplier: 1.0
   # 玩家舉盾時精英怪近戰傷害的減免比例（0 到 1，EliteMobs 預設 0.8）
   blocking-reduction: 0.8
+
+# MythicMobs 傷害整合：MythicMobs 算好基礎傷害（怪物攻擊力、技能），
+# FoilaRPG 再套用命中與迴避、暴擊、增傷、減傷。沒有安裝 MythicMobs 時不會有作用。
+mythicmobs:
+  enabled: true
+  # 玩家打 MythicMobs 怪的最終倍率（平衡用）
+  damage-to-mob-multiplier: 1.0
+  # MythicMobs 怪打玩家的最終倍率（平衡用）
+  damage-to-player-multiplier: 1.0
 
 classes:
   warrior:
