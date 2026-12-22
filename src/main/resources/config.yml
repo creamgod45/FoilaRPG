@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 6）
+# FoilaRPG 設定（config-version 7）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 6
+config-version: 7
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -103,6 +103,21 @@ combat:
   mob-crit-damage: 1.5
   # 每點傷害產生的仇恨（Boss 仇恨用，已預留）
   aggro-per-damage: 1.0
+
+# EliteMobs 傷害整合（方案 C）：玩家與精英怪之間的傷害由 FoilaRPG 結算。
+# 沒有安裝 EliteMobs 時這個區段不會有作用。
+elitemobs:
+  enabled: true
+  # 精英怪打玩家的基礎傷害來源：
+  # vanilla = 怪物原版攻擊力（怪物等級不影響傷害，方案 C 預設）
+  # elitemobs = 沿用 EliteMobs 自己算出的傷害（含等級差），再套用核心的迴避、暴擊、減傷與護甲
+  elite-to-player-base: vanilla
+  # 玩家打精英怪的最終倍率（平衡用）
+  damage-to-elite-multiplier: 1.0
+  # 精英怪打玩家的最終倍率（平衡用）
+  damage-to-player-multiplier: 1.0
+  # 玩家舉盾時精英怪近戰傷害的減免比例（0 到 1，EliteMobs 預設 0.8）
+  blocking-reduction: 0.8
 
 classes:
   warrior:

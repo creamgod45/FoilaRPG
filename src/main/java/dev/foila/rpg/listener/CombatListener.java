@@ -17,6 +17,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 
 /**
  * 戰鬥事件。
@@ -33,11 +34,21 @@ public final class CombatListener implements Listener {
     private final BossService boss;
     private final ProfileService profiles;
     private final Settings settings;
+    private final Predicate<EntityDamageByEntityEvent> handledElsewhere;
 
     public CombatListener(BossService boss, ProfileService profiles, Settings settings) {
+        this(boss, profiles, settings, e -> false);
+    }
+
+    /**
+     * @param handledElsewhere 由其他整合結算的傷害（例如 EliteMobs 精英怪），這裡不再重複結算
+     */
+    public CombatListener(BossService boss, ProfileService profiles, Settings settings,
+                          Predicate<EntityDamageByEntityEvent> handledElsewhere) {
         this.boss = boss;
         this.profiles = profiles;
         this.settings = settings;
+        this.handledElsewhere = handledElsewhere;
     }
 
     /** 結算傷害（只在此處寫入 setDamage；Boss 的傷害記錄在 MONITOR 階段另行處理）。 */
@@ -52,7 +63,7 @@ public final class CombatListener implements Listener {
         Player attackerPlayer = attackingPlayer(event);
         DamageKind kind = DamageKind.fromCause(event.getCause().name());
         Combat.Plan plan = Combat.plan(attackerPlayer != null, victim instanceof Player, kind);
-        if (plan == Combat.Plan.VANILLA) {
+        if (plan == Combat.Plan.VANILLA || handledElsewhere.test(event)) {
             return;
         }
 

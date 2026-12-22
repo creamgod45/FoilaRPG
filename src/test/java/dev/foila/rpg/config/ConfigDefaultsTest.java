@@ -96,6 +96,32 @@ class ConfigDefaultsTest {
     }
 
     @Test
+    void eliteMobsDefaultsAreNeutralAndBadValuesAreRejected() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        Assertions.assertEquals(Settings.EliteMobsSettings.DEFAULTS, s.elitemobs());
+
+        YamlConfiguration missing = resource("config.yml");
+        missing.set("elitemobs", null);
+        Assertions.assertEquals(Settings.EliteMobsSettings.DEFAULTS,
+                Settings.load(missing, Map.of("FOILA_DB_PASSWORD", "test-only")).elitemobs());
+
+        YamlConfiguration cfg = resource("config.yml");
+        cfg.set("elitemobs.elite-to-player-base", "bogus");
+        cfg.set("elitemobs.damage-to-player-multiplier", -1);
+        cfg.set("elitemobs.blocking-reduction", 2);
+        var ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
+        Assertions.assertTrue(ex.getMessage().contains("elite-to-player-base"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("damage-to-player-multiplier"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("blocking-reduction"), ex.getMessage());
+
+        YamlConfiguration em = resource("config.yml");
+        em.set("elitemobs.elite-to-player-base", "EliteMobs");
+        Assertions.assertEquals(Settings.EliteDamageBase.ELITEMOBS,
+                Settings.load(em, Map.of("FOILA_DB_PASSWORD", "test-only")).elitemobs().eliteToPlayerBase());
+    }
+
+    @Test
     void badStatementTimeoutAndEvadeCapAreRejected() throws Exception {
         YamlConfiguration cfg = resource("config.yml");
         cfg.set("database.pool.statement-timeout-ms", 50);

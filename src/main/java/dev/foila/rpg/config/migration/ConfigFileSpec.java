@@ -40,7 +40,8 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
             new ConfigV3DatabasePool(),
             new ConfigV4Economy(),
             new ConfigV5DatabaseMigration(),
-            new ConfigV6CombatAndDbTimeout()));
+            new ConfigV6CombatAndDbTimeout(),
+            new ConfigV7EliteMobsBridge()));
 
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(

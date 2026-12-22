@@ -53,9 +53,9 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals(2, r.from());
         Assertions.assertEquals(Settings.CONFIG_VERSION, r.to());
         Assertions.assertEquals(List.of("v3 ConfigV3DatabasePool", "v4 ConfigV4Economy", "v5 ConfigV5DatabaseMigration",
-                "v6 ConfigV6CombatAndDbTimeout"), r.steps());
+                "v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(6, after.getInt("config-version"));
+        Assertions.assertEquals(7, after.getInt("config-version"));
         Assertions.assertEquals(80, after.getInt("progression.level-cap"), "使用者的值要保留");
         Assertions.assertEquals("custom_user", after.getString("database.username"));
         Assertions.assertEquals(9, after.getInt("database.pool.worker-threads"), "已存在的鍵不可被預設值覆蓋");
@@ -115,9 +115,9 @@ class ConfigFileMigratorTest {
         user.save(cfgFile.toFile());
 
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
-        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout"), r.steps());
+        Assertions.assertEquals(List.of("v6 ConfigV6CombatAndDbTimeout", "v7 ConfigV7EliteMobsBridge"), r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
-        Assertions.assertEquals(6, after.getInt("config-version"));
+        Assertions.assertEquals(7, after.getInt("config-version"));
         Assertions.assertEquals(0.1, after.getDouble("combat.min-hit-chance"), 1e-9, "使用者的值要保留");
         Assertions.assertEquals(0.4, after.getDouble("combat.max-evade-chance"), 1e-9);
         Assertions.assertEquals(10000, after.getLong("database.pool.statement-timeout-ms"));
@@ -132,10 +132,10 @@ class ConfigFileMigratorTest {
         Files.writeString(cfgFile, "autosave-seconds: 120\n", StandardCharsets.UTF_8);
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.CONFIG, "test");
         Assertions.assertEquals(1, r.from());
-        Assertions.assertEquals(6, r.to());
+        Assertions.assertEquals(7, r.to());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(cfgFile.toFile());
         Assertions.assertEquals(120, after.getInt("autosave-seconds"));
-        Assertions.assertEquals(6, after.getInt("config-version"));
+        Assertions.assertEquals(7, after.getInt("config-version"));
     }
 
     @Test

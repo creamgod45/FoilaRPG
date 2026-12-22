@@ -37,8 +37,41 @@ public record Settings(
         Formulas formulas,
         BossSettings boss,
         EconomySettings economy,
-        MigrationSettings migration
+        MigrationSettings migration,
+        EliteMobsSettings elitemobs
 ) {
+
+    /** 沒有 EliteMobs 設定的舊呼叫端與測試使用預設值。 */
+    public Settings(DbSettings db, int levelCap, long xpBaseStep, long xpPerLevelStep, int skillPointsPerLevel,
+                    long defaultMobXp, Map<String, Long> mobXp, int autosaveSeconds, List<RpgClass> classes,
+                    Formulas formulas, BossSettings boss, EconomySettings economy, MigrationSettings migration) {
+        this(db, levelCap, xpBaseStep, xpPerLevelStep, skillPointsPerLevel, defaultMobXp, mobXp, autosaveSeconds,
+                classes, formulas, boss, economy, migration, EliteMobsSettings.DEFAULTS);
+    }
+
+    /** 精英怪打玩家時，基礎傷害取自哪裡。 */
+    public enum EliteDamageBase {
+        /** 怪物原版攻擊力（方案 C 預設，怪物等級不影響傷害）。 */
+        VANILLA,
+        /** EliteMobs 自己算出的傷害（含等級差）。 */
+        ELITEMOBS
+    }
+
+    /**
+     * EliteMobs 傷害整合設定（方案 C：數值歸核心）。
+     *
+     * @param enabled                  有安裝 EliteMobs 時是否由核心結算玩家與精英怪之間的傷害
+     * @param eliteToPlayerBase        精英怪打玩家的基礎傷害來源
+     * @param damageToEliteMultiplier  玩家打精英怪的最終倍率
+     * @param damageToPlayerMultiplier 精英怪打玩家的最終倍率
+     * @param blockingReduction        舉盾時精英怪近戰傷害的減免比例
+     */
+    public record EliteMobsSettings(boolean enabled, EliteDamageBase eliteToPlayerBase,
+                                    double damageToEliteMultiplier, double damageToPlayerMultiplier,
+                                    double blockingReduction) {
+        public static final EliteMobsSettings DEFAULTS =
+                new EliteMobsSettings(true, EliteDamageBase.VANILLA, 1.0, 1.0, 0.8);
+    }
 
     /** 資料庫結構遷移模式。 */
     public enum MigrationMode {
@@ -203,6 +236,7 @@ public record Settings(
             problems.add("database.migration.mode 必須是 manual 或 auto");
         }
         boolean maintenance = cfg.getBoolean("database.migration.maintenance", false);
+        EliteMobsSettings elitemobs = loadEliteMobs(cfg, problems);
 
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException(String.join("；", problems));
@@ -212,7 +246,34 @@ public record Settings(
                         statementTimeout),
                 levelCap, base, perLevel, skillPointsPerLevel,
                 defaultMobXp, Map.copyOf(mobXp), autosave,
-                List.copyOf(classes), formulas, boss, economy, new MigrationSettings(mode, maintenance));
+                List.copyOf(classes), formulas, boss, economy, new MigrationSettings(mode, maintenance),
+                elitemobs);
+    }
+
+    private static EliteMobsSettings loadEliteMobs(FileConfiguration cfg, List<String> problems) {
+        EliteMobsSettings d = EliteMobsSettings.DEFAULTS;
+        ConfigurationSection e = cfg.getConfigurationSection("elitemobs");
+        if (e == null) {
+            return d;
+        }
+        boolean enabled = e.getBoolean("enabled", d.enabled());
+        EliteDamageBase base = d.eliteToPlayerBase();
+        String rawBase = e.getString("elite-to-player-base", "vanilla");
+        try {
+            base = EliteDamageBase.valueOf(String.valueOf(rawBase).trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            problems.add("elitemobs.elite-to-player-base 必須是 vanilla 或 elitemobs");
+        }
+        double toElite = e.getDouble("damage-to-elite-multiplier", d.damageToEliteMultiplier());
+        double toPlayer = e.getDouble("damage-to-player-multiplier", d.damageToPlayerMultiplier());
+        double blocking = e.getDouble("blocking-reduction", d.blockingReduction());
+        if (!(toElite >= 0) || !(toPlayer >= 0) || !Double.isFinite(toElite) || !Double.isFinite(toPlayer)) {
+            problems.add("elitemobs.damage-to-elite-multiplier 與 damage-to-player-multiplier 必須是 0 以上的數字");
+        }
+        if (!(blocking >= 0 && blocking <= 1)) {
+            problems.add("elitemobs.blocking-reduction 必須介於 0 與 1 之間");
+        }
+        return new EliteMobsSettings(enabled, base, toElite, toPlayer, blocking);
     }
 
     private static EconomySettings loadEconomy(FileConfiguration cfg, List<String> problems) {

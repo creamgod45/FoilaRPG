@@ -19,6 +19,7 @@ import dev.foila.rpg.economy.EconomyRepository;
 import dev.foila.rpg.economy.EconomyService;
 import dev.foila.rpg.economy.VaultEconomyProvider;
 import dev.foila.rpg.listener.CombatListener;
+import dev.foila.rpg.listener.EliteMobsDamageBridge;
 import dev.foila.rpg.listener.PlayerListener;
 import dev.foila.rpg.service.AttributeApplier;
 import dev.foila.rpg.service.ProfileService;
@@ -181,7 +182,12 @@ public final class FoilaRPG extends JavaPlugin {
         boss = new BossService(this, settings.boss(), profiles, applier);
 
         getServer().getPluginManager().registerEvents(new PlayerListener(profiles, economy, getLogger()), this);
-        getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings), this);
+        // EliteMobs 傷害整合（方案 C）：有安裝 EliteMobs 時，玩家與精英怪之間的傷害改由橋接結算
+        java.util.Optional<EliteMobsDamageBridge> eliteBridge =
+                EliteMobsDamageBridge.register(this, profiles, settings.elitemobs(), getLogger());
+        getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings,
+                eliteBridge.<java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent>>map(
+                        b -> b::involvesElite).orElse(e -> false)), this);
 
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
         getCommand("foila").setExecutor(cmd);
