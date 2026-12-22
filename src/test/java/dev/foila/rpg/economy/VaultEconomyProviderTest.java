@@ -30,16 +30,19 @@ class VaultEconomyProviderTest {
     }
 
     @Test
-    void offlinePlayerWithoutLoadedAccountGetsZeroAndFailures() {
-        VaultEconomyProvider vault = vault(new FakeEconomyStore(pool));
-        OfflinePlayer op = offline(UUID.randomUUID());
+    void offlinePlayerIsLoadedFromTheDatabaseOnDemand() throws Exception {
+        FakeEconomyStore store = new FakeEconomyStore(pool);
+        UUID id = UUID.randomUUID();
+        store.balances.put(id, 250L);
+        VaultEconomyProvider vault = vault(store);
+        OfflinePlayer op = offline(id);
 
-        Assertions.assertFalse(vault.hasAccount(op));
-        Assertions.assertEquals(0.0, vault.getBalance(op));
+        Assertions.assertEquals(2.5, vault.getBalance(op), "離線玩家：從資料庫讀出餘額");
+        Assertions.assertTrue(vault.hasAccount(op));
         EconomyResponse r = vault.depositPlayer(op, 12.5);
-        Assertions.assertEquals(ResponseType.FAILURE, r.type);
-        Assertions.assertEquals("帳戶尚未載入", r.errorMessage);
-        Assertions.assertFalse(vault.createPlayerAccount(op));
+        Assertions.assertEquals(ResponseType.SUCCESS, r.type);
+        Assertions.assertEquals(15.0, r.balance);
+        Assertions.assertTrue(vault.createPlayerAccount(op));
     }
 
     @Test

@@ -24,6 +24,8 @@ class EconomyRepositoryPostgresTest {
     private static Database db;
     private static EconomyRepository repo;
     private static final UUID PLAYER = UUID.randomUUID();
+    private static final UUID MULTI = UUID.randomUUID();
+    private static final UUID IMPORTED = UUID.randomUUID();
 
     @BeforeAll
     static void open() throws Exception {
@@ -46,9 +48,11 @@ class EconomyRepositoryPostgresTest {
         }
         db.run(conn -> {
             for (String table : List.of("foila_economy_ledger", "foila_economy_account")) {
-                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + table + " WHERE uuid = ?")) {
-                    ps.setObject(1, PLAYER);
-                    ps.executeUpdate();
+                for (UUID id : List.of(PLAYER, MULTI, IMPORTED)) {
+                    try (PreparedStatement ps = conn.prepareStatement("DELETE FROM " + table + " WHERE uuid = ?")) {
+                        ps.setObject(1, id);
+                        ps.executeUpdate();
+                    }
                 }
             }
             return null;
@@ -121,5 +125,83 @@ class EconomyRepositoryPostgresTest {
         Assertions.assertNotNull(negative.getCause());
         Assertions.assertEquals(3, rows());
         Assertions.assertEquals(175L, balance());
+    }
+
+    private static LedgerEntry entry(UUID player, String currency, long amount, long after) {
+        return new LedgerEntry(UUID.randomUUID(), player, currency, amount, after, "t", "test", Instant.now());
+    }
+
+    @Test
+    void eachCurrencyHasItsOwnBalanceAndChain() throws Exception {
+        LedgerEntry r1 = entry(MULTI, "rpg", 100, 100);
+        LedgerEntry c1 = entry(MULTI, "city", 40, 40);
+        LedgerEntry r2 = entry(MULTI, "rpg", -30, 70);
+        repo.persist(MULTI, List.of(r1, c1, r2)).get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(java.util.Map.of("rpg", 70L, "city", 40L), repo.loadBalances(MULTI).get(10, TimeUnit.SECONDS));
+        Assertions.assertEquals(40L, repo.loadBalance(MULTI, "city").get(10, TimeUnit.SECONDS).orElseThrow());
+
+        // 重送已寫入的前綴 + 新的 city 紀錄：city 的連續性以 city 自己的鏈檢查
+        LedgerEntry c2 = entry(MULTI, "city", 10, 50);
+        repo.persist(MULTI, List.of(c1, r2, c2)).get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(50L, repo.loadBalance(MULTI, "city").get(10, TimeUnit.SECONDS).orElseThrow());
+        Assertions.assertEquals(70L, repo.loadBalance(MULTI, "rpg").get(10, TimeUnit.SECONDS).orElseThrow());
+
+        // 用 rpg 的餘額接 city 的鏈：拒絕
+        ExecutionException ex = Assertions.assertThrows(ExecutionException.class,
+                () -> repo.persist(MULTI, List.of(entry(MULTI, "city", 5, 75))).get(10, TimeUnit.SECONDS));
+        Assertions.assertInstanceOf(LedgerConflictException.class, ex.getCause());
+        Assertions.assertEquals(50L, repo.loadBalance(MULTI, "city").get(10, TimeUnit.SECONDS).orElseThrow());
+    }
+
+    @Test
+    void importCreditIsIdempotentAndAddsToExistingBalance() throws Exception {
+        repo.persist(IMPORTED, List.of(entry(IMPORTED, "rpg", 500, 500))).get(10, TimeUnit.SECONDS);
+        dev.foila.rpg.economy.cmi.CmiImportPlan plan = dev.foila.rpg.economy.cmi.CmiImportPlan.of(List.of(
+                new dev.foila.rpg.economy.cmi.CmiRow(IMPORTED.toString(), "Imp", 12.34)));
+
+        dev.foila.rpg.economy.cmi.CmiImporter.Preview before = db.run(conn ->
+                dev.foila.rpg.economy.cmi.CmiImporter.preview(conn, plan, "rpg")).get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(1, before.toImport());
+        Assertions.assertEquals(1, before.playersWithBalance());
+        Assertions.assertEquals(500L, repo.loadBalance(IMPORTED, "rpg").get(10, TimeUnit.SECONDS).orElseThrow(), "預覽不寫入");
+
+        java.nio.file.Path report = java.nio.file.Files.createTempDirectory("cmi").resolve("r/report.tsv");
+        for (int i = 0; i < 2; i++) {
+            int round = i;
+            dev.foila.rpg.economy.cmi.CmiImporter.Result r = db.run(conn -> {
+                try {
+                    return dev.foila.rpg.economy.cmi.CmiImporter.apply(conn, plan, "rpg", report);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }).get(10, TimeUnit.SECONDS);
+            Assertions.assertEquals(round == 0 ? 1 : 0, r.imported(), "第二次執行不會重複加錢");
+            Assertions.assertEquals(round == 0 ? 0 : 1, r.alreadyImported());
+            Assertions.assertTrue(r.failures().isEmpty(), r.failures().toString());
+        }
+        Assertions.assertEquals(1734L, repo.loadBalance(IMPORTED, "rpg").get(10, TimeUnit.SECONDS).orElseThrow());
+        Assertions.assertTrue(java.nio.file.Files.readString(report).contains("already"));
+        int rows = db.run(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM foila_economy_ledger WHERE uuid = ? AND reason = 'cmi_import' AND source_plugin = 'CMI'"
+                            + " AND amount_cents = 1234 AND balance_after_cents = 1734")) {
+                ps.setObject(1, IMPORTED);
+                try (var rs = ps.executeQuery()) {
+                    rs.next();
+                    return rs.getInt(1);
+                }
+            }
+        }).get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(1, rows);
+
+        // 匯入後，經濟服務照常讀到並能繼續寫（帳本連續）
+        EconomyService s = new EconomyService(repo, java.util.concurrent.Executors.newSingleThreadScheduledExecutor(),
+                5, List.of(new CurrencyDef("rpg", "金幣", "金幣", 0), new CurrencyDef("city", "城市幣", "城市幣", 0)),
+                CurrencyResolver.fixed("rpg"), java.util.logging.Logger.getLogger("test"));
+        s.load(IMPORTED).get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(1734L, s.balance(IMPORTED, "rpg").getAsLong());
+        Assertions.assertTrue(s.withdraw(IMPORTED, 34, "t", "t").ok());
+        s.flushAll().get(10, TimeUnit.SECONDS);
+        Assertions.assertEquals(1700L, repo.loadBalance(IMPORTED, "rpg").get(10, TimeUnit.SECONDS).orElseThrow());
     }
 }

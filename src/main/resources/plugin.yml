@@ -19,6 +19,18 @@ commands:
     description: 提袋管理（give、info、unlock）
     usage: /foilabag <give|info|unlock>
     permission: foila.admin.bag
+  foilapay:
+    description: 轉帳給同一種貨幣世界裡的線上玩家（不同世界的貨幣不能互轉）
+    usage: /foilapay <玩家> <金額>
+    permission: foila.pay
+  foilamoney:
+    description: 查看自己每種貨幣的餘額
+    usage: /foilamoney
+    permission: foila.use
+  foilaeco:
+    description: 經濟管理（balance、give、take、import-cmi）
+    usage: /foilaeco <balance|give|take|import-cmi>
+    permission: foila.admin.eco
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -35,3 +47,9 @@ permissions:
   foila.client.gamemodeswitcher:
     description: 讓遊戲端開啟 F3+F4 遊戲模式切換器（只改遊戲端看到的 OP 等級；真的切換仍需要 minecraft.command.gamemode）
     default: false
+  foila.pay:
+    description: 使用 /foilapay 轉帳
+    default: true
+  foila.admin.eco:
+    description: 經濟管理：查餘額、入帳出帳、CMI 餘額匯入
+    default: op

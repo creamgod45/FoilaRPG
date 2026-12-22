@@ -15,7 +15,13 @@ public record TxResult(Status status, long balanceCents) {
         /** 金額為零或負數（一般交易須為正數）。 */
         INVALID_AMOUNT,
         /** 餘額會超出 long 範圍。 */
-        OVERFLOW
+        OVERFLOW,
+        /** 沒有設定這種貨幣。 */
+        UNKNOWN_CURRENCY,
+        /** 轉帳的兩人不在同一種貨幣的世界群組（貨幣不能互換）。 */
+        CURRENCY_MISMATCH,
+        /** 不能轉帳給自己。 */
+        SAME_ACCOUNT
     }
 
     public boolean ok() {

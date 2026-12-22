@@ -19,7 +19,8 @@ public final class Migrations {
             new V3PlayerRevision(),
             new V4Economy(),
             new V5RepairRevisionAndTxId(),
-            new V6WorldInventoriesAndBags()
+            new V6WorldInventoriesAndBags(),
+            new V7CurrencyPerWorldGroup()
     );
 
     static {

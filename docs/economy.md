@@ -3,6 +3,21 @@
 FoilaRPG 自己提供貨幣：餘額與交易紀錄存在 PostgreSQL，並向 Vault 註冊為經濟提供者。
 同時對外提供 `EconomyBridge`，給 EliteMobs 等插件（掉落、任務獎勵）使用。
 
+## 貨幣依世界群組分開（schema v7、config v11）
+
+- 每個世界群組一種貨幣，代號就是群組名稱（`world-inventories.groups`，即使分割背包沒開也用這份對照）：
+  `rpg` = 冷兵器 RPG 世界，`city` = 末日城市。群組沒有同名貨幣時用 `economy.default-currency`。
+- 每位玩家每種貨幣各一份餘額（`foila_economy_account` 主鍵 `(uuid, currency)`），帳本也各自連續。
+- **不能互換**：沒有兌換功能；`/foilapay` 只能轉給同一種貨幣世界裡的線上玩家。
+- 貨幣怎麼決定：呼叫有帶世界（Vault 的 world 參數、`EconomyBridge` 帶貨幣的方法）就用它；
+  沒帶就用玩家目前所在的世界；離線時用最後所在的世界（只記在記憶體），再不然用預設貨幣。
+- 分貨幣前的餘額與紀錄由 v7 全部標成 `rpg`。
+- 指令：`/foilamoney`（自己的餘額）、`/foilapay <玩家> <金額>`、管理員 `/foilaeco balance|give|take|import-cmi`。
+- 離線玩家：Vault 的查詢、入帳、出帳會從資料庫暫時載入帳戶（在呼叫端等待，最多 3 秒），交易照樣寫帳本，
+  閒置 60 秒後移出；玩家這期間上線會沿用同一份。離線玩家的貨幣用最後所在世界（記憶體，再不然讀玩家存檔）。
+  `EconomyBridge` 不帶 Vault 的呼叫仍只對線上玩家有效（要對離線玩家交易請先呼叫 `ensureLoaded`）。
+- 從 CMI 切換的步驟見 [economy-cutover.md](economy-cutover.md)。
+
 ## 資料表（schema v4 建立，v5 修補 tx_id；見 [database.md](database.md)）
 
 | 表 | 內容 |
@@ -60,24 +75,26 @@ if (!r.ok()) {
 ## Vault
 
 - 提供者名稱：`FoilaRPG`，小數位 2 位，不支援銀行帳戶（銀行方法回傳 `NOT_IMPLEMENTED`）。
-- 世界參數全部忽略（只有一種貨幣）。
+- 帶世界參數的方法用該世界的貨幣，沒帶的用玩家目前所在世界的貨幣；`format()` 與貨幣名稱用預設貨幣。
 - 玩家名稱只解析線上玩家與已快取的離線玩家，不會對 Mojang 發出查詢。
 - 零元交易回傳成功且不改變餘額；負數金額回傳失敗。
-- 註冊優先級由 `economy.vault-priority` 決定，預設 `LOWEST`。Vault 使用優先級最高的提供者，因此在 CMI 仍提供經濟時，CMI 不會被取代。
+- 註冊優先級由 `economy.vault-priority` 決定，預設 `HIGHEST`（config v11 把舊預設 `LOWEST` 改掉）：FoilaRPG 取代 CMI。
 
 ## 設定（config.yml，`economy` 區段）
 
 ```yaml
 economy:
-  currency-singular: 金幣
-  currency-plural: 金幣
-  starting-balance: 0          # 首次載入時的初始餘額（會記入紀錄，原因 starting-balance）
-  register-vault: true         # 沒有 Vault 時自動略過
-  vault-priority: LOWEST       # LOWEST / LOW / NORMAL / HIGH / HIGHEST
+  register-vault: true
+  vault-priority: HIGHEST      # LOWEST / LOW / NORMAL / HIGH / HIGHEST
+  currencies:                  # 代號 = 世界群組
+    rpg: {singular: 金幣, plural: 金幣, starting-balance: 0}
+    city: {singular: 城市幣, plural: 城市幣, starting-balance: 0}
+  default-currency: rpg
+  pay:
+    min-amount: 0.01
+  cmi-import: {...}            # 見 economy-cutover.md
 ```
 
 ## 尚未涵蓋
 
-- 玩家指令（查餘額、轉帳）。
-- 切換為 FoilaRPG 經濟時的 CMI 經濟關閉（留待下次重啟處理；目前線上 CMI 經濟不受影響）。
 - 多台伺服器共用同一組餘額：目前假設單台伺服器獨占這組帳戶。

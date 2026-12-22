@@ -24,7 +24,12 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
+import dev.foila.rpg.command.EcoCommand;
+import dev.foila.rpg.command.PayCommand;
+import dev.foila.rpg.economy.CurrencyDef;
 import dev.foila.rpg.economy.EconomyBridge;
+import dev.foila.rpg.economy.WorldGroupCurrencyResolver;
+import dev.foila.rpg.economy.cmi.CmiSource;
 import dev.foila.rpg.economy.EconomyRepository;
 import dev.foila.rpg.economy.EconomyService;
 import dev.foila.rpg.economy.VaultEconomyProvider;
@@ -135,6 +140,19 @@ public final class FoilaRPG extends JavaPlugin {
                 sender.sendMessage(Component.text("提袋功能未啟用，或 FoilaRPG 在維護模式中。", NamedTextColor.RED));
                 return true;
             });
+            for (String name : List.of("foilapay", "foilamoney")) {
+                getCommand(name).setExecutor((sender, cmd, label, args) -> {
+                    sender.sendMessage(Component.text("經濟功能在維護中，請稍後再試。", NamedTextColor.RED));
+                    return true;
+                });
+            }
+            EcoCommand ecoCmd = new EcoCommand(database, () -> economy, settings.economy(),
+                    new CmiSource(settings.economy().cmiImport(), getServer().getWorldContainer().toPath().toAbsolutePath(),
+                            System.getenv()),
+                    data.resolve("backups").resolve("economy"), getLogger());
+            getCommand("foilaeco").setExecutor(ecoCmd);
+            getCommand("foilaeco").setTabCompleter(ecoCmd);
+            getServer().getPluginManager().registerEvents(ecoCmd, this);
 
             Settings.MigrationSettings mig = settings.migration();
             if (mig.maintenance()) {
@@ -202,8 +220,20 @@ public final class FoilaRPG extends JavaPlugin {
             t.setDaemon(true);
             return t;
         });
+        Settings.EconomySettings ecoSettings = settings.economy();
+        WorldGroupCurrencyResolver currencyResolver = new WorldGroupCurrencyResolver(worldInventorySettings::groupOf,
+                ecoSettings.currencies().stream().map(CurrencyDef::id).collect(Collectors.toSet()),
+                ecoSettings.defaultCurrency(),
+                id -> java.util.Optional.ofNullable(Bukkit.getPlayer(id)).map(p -> p.getWorld().getName()),
+                id -> {
+                    // 離線玩家：存檔裡的最後位置（Paper API；世界已卸載時當作沒有）
+                    org.bukkit.Location loc = Bukkit.getOfflinePlayer(id).getLocation();
+                    return loc == null || !loc.isWorldLoaded() ? java.util.Optional.empty()
+                            : java.util.Optional.of(loc.getWorld().getName());
+                });
         economy = new EconomyService(new EconomyRepository(database), economyRetry,
-                EconomyService.DEFAULT_RETRY_MS, settings.economy().startingBalanceCents(), getLogger());
+                EconomyService.DEFAULT_RETRY_MS, ecoSettings.currencies(), currencyResolver, getLogger());
+        logCurrencies(ecoSettings);
         getServer().getServicesManager().register(EconomyBridge.class, economy, this, ServicePriority.Normal);
         registerVaultEconomy();
 
@@ -211,7 +241,13 @@ public final class FoilaRPG extends JavaPlugin {
         profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
         boss = new BossService(this, settings.boss(), profiles, applier);
 
-        getServer().getPluginManager().registerEvents(new PlayerListener(profiles, economy, getLogger()), this);
+        getServer().getPluginManager().registerEvents(
+                new PlayerListener(profiles, economy, getLogger(), currencyResolver::remember), this);
+        PayCommand pay = new PayCommand(this, economy, ecoSettings.payMinCents());
+        for (String name : List.of("foilapay", "foilamoney")) {
+            getCommand(name).setExecutor(pay);
+            getCommand(name).setTabCompleter(pay);
+        }
         // EliteMobs 傷害整合（方案 C）：有安裝 EliteMobs 時，玩家與精英怪之間的傷害改由橋接結算
         java.util.Optional<EliteMobsDamageBridge> eliteBridge =
                 EliteMobsDamageBridge.register(this, profiles, settings.elitemobs(), getLogger());
@@ -349,6 +385,19 @@ public final class FoilaRPG extends JavaPlugin {
         }
     }
 
+    private void logCurrencies(Settings.EconomySettings e) {
+        StringBuilder sb = new StringBuilder("經濟貨幣（依世界群組分開、不能互換）：");
+        for (CurrencyDef c : e.currencies()) {
+            sb.append(c.id()).append("=").append(c.singular()).append(c.id().equals(e.defaultCurrency()) ? "（預設）" : "").append("，");
+        }
+        for (String g : new java.util.TreeSet<>(worldInventorySettings.worldToGroup().values())) {
+            if (e.currencies().stream().noneMatch(c -> c.id().equals(g))) {
+                getLogger().warning("世界群組 " + g + " 沒有同名貨幣，會使用預設貨幣 " + e.defaultCurrency());
+            }
+        }
+        getLogger().info(sb.substring(0, sb.length() - 1));
+    }
+
     /**
      * 向 Vault 註冊經濟提供者。沒有安裝 Vault 或設定關閉時略過，
      * 不影響 {@link EconomyBridge} 的服務註冊。
@@ -363,7 +412,7 @@ public final class FoilaRPG extends JavaPlugin {
             getLogger().info("未偵測到 Vault，不註冊 Vault 經濟提供者");
             return;
         }
-        VaultEconomyProvider provider = new VaultEconomyProvider(economy, e.currencySingular(), e.currencyPlural());
+        VaultEconomyProvider provider = new VaultEconomyProvider(economy, e.defaultCurrencyDef());
         getServer().getServicesManager().register(Economy.class, provider, this, e.vaultPriority());
         getLogger().info("已向 Vault 註冊經濟提供者，優先級 " + e.vaultPriority());
     }

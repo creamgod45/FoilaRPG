@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -65,23 +66,34 @@ class ConfigDefaultsTest {
     }
 
     @Test
-    void economyDefaultsKeepVaultBehindAnyExistingEconomyPlugin() throws Exception {
+    void economyDefaultsReplaceOtherEconomyPluginsWithSeparateCurrencies() throws Exception {
         Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
         Assertions.assertEquals(0L, s.economy().startingBalanceCents());
         Assertions.assertTrue(s.economy().registerVault());
-        Assertions.assertEquals(org.bukkit.plugin.ServicePriority.Lowest, s.economy().vaultPriority());
+        Assertions.assertEquals(org.bukkit.plugin.ServicePriority.Highest, s.economy().vaultPriority());
         Assertions.assertEquals("金幣", s.economy().currencySingular());
+        Assertions.assertEquals(List.of("rpg", "city"),
+                s.economy().currencies().stream().map(dev.foila.rpg.economy.CurrencyDef::id).toList());
+        Assertions.assertEquals("rpg", s.economy().defaultCurrency());
+        Assertions.assertEquals("城市幣", s.economy().currencies().get(1).singular());
+        Assertions.assertEquals(1L, s.economy().payMinCents());
+        Assertions.assertEquals("player_uuid", s.economy().cmiImport().uuidColumn());
+        Assertions.assertEquals("rpg", s.economy().cmiImport().targetCurrency());
     }
 
     @Test
     void badVaultPriorityAndNegativeStartingBalanceAreRejected() throws Exception {
         YamlConfiguration cfg = resource("config.yml");
         cfg.set("economy.vault-priority", "BOGUS");
-        cfg.set("economy.starting-balance", -1);
+        cfg.set("economy.currencies.city.starting-balance", -1);
+        cfg.set("economy.default-currency", "gold");
+        cfg.set("economy.cmi-import.table", "users; DROP");
         var ex = Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Settings.load(cfg, Map.of("FOILA_DB_PASSWORD", "test-only")));
         Assertions.assertTrue(ex.getMessage().contains("economy.vault-priority"), ex.getMessage());
-        Assertions.assertTrue(ex.getMessage().contains("economy.starting-balance"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("economy.currencies.city.starting-balance"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("economy.default-currency"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("economy.cmi-import.table"), ex.getMessage());
     }
 
     @Test
