@@ -324,10 +324,12 @@ public final class SkillService {
             if (st.buffs.removeIf(b -> b.expiresAt() <= now)) {
                 profiles.refreshStats(player);
             }
-            if (st.mode && !allowedIn(player)) {
+            boolean allowed = allowedIn(player);
+            if (st.mode && !allowed) {
                 st.mode = false;
             }
-            if (st.mode || (st.pool != null && st.pool.kind() == ResourceKind.RAGE && st.pool.current() > 0)) {
+            // 不能用技能的世界（例如城市）完全不顯示技能動作列，包括殘留的怒氣。
+            if (allowed && (st.mode || (st.pool != null && st.pool.kind() == ResourceKind.RAGE && st.pool.current() > 0))) {
                 showBar(player, st);
             }
         } catch (RuntimeException ex) {

@@ -89,16 +89,16 @@ public final class SkillListener implements Listener {
         skills.exitMode(event.getPlayer());
     }
 
-    /** 怒氣：造成或受到傷害時累積。只記錄，不改傷害。 */
+    /** 怒氣：造成或受到傷害時累積。只記錄，不改傷害。不能用技能的世界（例如城市）不累積。 */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageEvent event) {
-        if (event.getEntity() instanceof Player victim && event.getFinalDamage() > 0) {
+        if (event.getEntity() instanceof Player victim && event.getFinalDamage() > 0 && skills.allowedIn(victim)) {
             skills.onDamageTaken(victim.getUniqueId(), event.getFinalDamage());
         }
         if (event instanceof EntityDamageByEntityEvent byEntity && SkillDamage.current().isEmpty()) {
             Player attacker = byEntity.getDamager() instanceof Player p ? p
                     : byEntity.getDamager() instanceof Projectile proj && proj.getShooter() instanceof Player q ? q : null;
-            if (attacker != null && !attacker.equals(event.getEntity())) {
+            if (attacker != null && !attacker.equals(event.getEntity()) && skills.allowedIn(attacker)) {
                 skills.onDamageDealt(attacker.getUniqueId());
             }
         }
