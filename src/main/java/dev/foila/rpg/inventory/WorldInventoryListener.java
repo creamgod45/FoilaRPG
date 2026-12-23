@@ -45,4 +45,19 @@ public final class WorldInventoryListener implements Listener {
     public void onPostRespawn(PlayerPostRespawnEvent event) {
         service.sync(wrap(event.getPlayer()));
     }
+
+    /**
+     * 跨世界的傳送（/back、/tpa、傳送門以外的插件傳送）：Folia 的 teleportAsync 有時在 PlayerChangedWorldEvent 之前
+     * 玩家還沒放進新世界，所以傳送完成後再補一次檢查（重複觸發會被合併）。
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(org.bukkit.event.player.PlayerTeleportEvent event) {
+        if (event.getTo() == null || event.getFrom().getWorld() == null
+                || event.getFrom().getWorld().equals(event.getTo().getWorld())) {
+            return;
+        }
+        PaperLivePlayer p = wrap(event.getPlayer());
+        p.runOnPlayerThreadLater(() -> service.sync(p), () -> {
+        }, 5L);
+    }
 }

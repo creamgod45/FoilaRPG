@@ -64,6 +64,13 @@ public final class PaperLivePlayer implements WorldInventoryService.LivePlayer {
     }
 
     @Override
+    public void runOnPlayerThreadLater(Runnable task, Runnable retired, long ticks) {
+        if (player.getScheduler().runDelayed(plugin, t -> task.run(), retired, Math.max(1L, ticks)) == null) {
+            retired.run();
+        }
+    }
+
+    @Override
     public boolean ready() {
         return player.isOnline() && player.isValid() && !player.isDead();
     }

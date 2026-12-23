@@ -55,6 +55,10 @@ public final class WorldInventoryService {
          */
         void runOnPlayerThread(Runnable task, Runnable retired);
 
+        /** 過幾 tick 後在玩家自己的執行緒上執行。預設不做（測試用的假玩家不需要延遲重試）。 */
+        default void runOnPlayerThreadLater(Runnable task, Runnable retired, long ticks) {
+        }
+
         /** 玩家可以切換（有效且沒有死亡）。 */
         boolean ready();
 
@@ -205,7 +209,11 @@ public final class WorldInventoryService {
     /** 在玩家執行緒：決定要不要切換，需要時排入讀取目標群組。 */
     private void begin(Flight f, LivePlayer p) {
         if (!p.ready()) {
-            finish(f, p); // 死亡中：重生後的事件會再觸發
+            finish(f, p);
+            // 死亡中或剛換世界還沒放進世界：重生事件通常會再觸發，但有些傳送（例如死亡後馬上 /back）
+            // 會在事件之間錯過，所以 2 秒後自己再檢查一次；玩家離線時排程會被取消。
+            p.runOnPlayerThreadLater(() -> sync(p), () -> {
+            }, 40L);
             return;
         }
         String target = settings.groupOf(p.worldName());
