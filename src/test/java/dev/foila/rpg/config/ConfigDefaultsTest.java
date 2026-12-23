@@ -180,4 +180,19 @@ class ConfigDefaultsTest {
         off.set("database.pool.statement-timeout-ms", 0);
         Assertions.assertEquals(0L, Settings.load(off, Map.of("FOILA_DB_PASSWORD", "test-only")).db().statementTimeoutMs());
     }
+
+    @Test
+    void defaultEquipmentLoads() throws Exception {
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        dev.foila.rpg.gear.GearSettings g = dev.foila.rpg.gear.GearSettings.load(resource("equipment.yml"),
+                Set.of("rpg", "city"), m -> true, problems);
+        Assertions.assertEquals(List.of(), problems);
+        Assertions.assertEquals(5, g.rules().rarities().size());
+        Assertions.assertEquals("legendary", g.rules().rarities().get(4).id());
+        Assertions.assertEquals(19, g.rules().templates().size());
+        Assertions.assertEquals(10, g.rules().maxEnhance());
+        Assertions.assertEquals(0.8, g.rules().successRate(5), 1e-9, "+6 起有失敗率");
+        Assertions.assertEquals(1.0, g.rules().successRate(4), 1e-9);
+        Assertions.assertTrue(g.rules().affixes().get("of_might").slots().contains(dev.foila.rpg.core.gear.GearSlot.BOOTS));
+    }
 }

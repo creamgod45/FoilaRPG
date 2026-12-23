@@ -62,6 +62,7 @@ public final class SkillService {
     private final Function<String, String> inventoryGroupOfWorld;
     private final Logger log;
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
+    private final List<java.util.function.Consumer<Player>> tickHooks = new CopyOnWriteArrayList<>();
     private SkillExecutor executor;
 
     public SkillService(Plugin plugin, ProfileService profiles, SkillSystemSettings settings,
@@ -79,6 +80,11 @@ public final class SkillService {
 
     public SkillSystemSettings settings() {
         return settings;
+    }
+
+    /** 每秒工作額外要做的事（例如檢查穿戴的裝備），在玩家的實體執行緒上呼叫。 */
+    public void addTickHook(java.util.function.Consumer<Player> hook) {
+        tickHooks.add(hook);
     }
 
     // ---- 生命週期 ----
@@ -307,6 +313,9 @@ public final class SkillService {
 
     private void tick(Player player, State st) {
         try {
+            for (java.util.function.Consumer<Player> hook : tickHooks) {
+                hook.accept(player);
+            }
             long now = System.currentTimeMillis();
             StatCalculator.Result stats = profiles.derived(player.getUniqueId()).orElse(null);
             if (stats != null && profiles.get(player.getUniqueId()).map(PlayerProfile::classId).isPresent()) {

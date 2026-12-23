@@ -35,6 +35,15 @@ commands:
     description: 世界分組（背包群組、錢包）：列出、檢查、重新載入
     usage: /foilagroups [list|check <世界>|reload]
     permission: foila.admin.groups
+  foilagear:
+    description: 裝備：查看、強化、修理手上的裝備；管理員發裝備
+    usage: /foilagear <info|enhance [confirm]|repair [confirm]|list|give <玩家> <樣板> [稀有度|random]>
+    permission: foila.use
+  foilaguild:
+    aliases: [fg]
+    description: 公會：建立、邀請、加入、離開、階級、資金
+    usage: /foilaguild <create|info|invite|accept|leave|kick|rank|perm|deposit|withdraw|upgrade|disband|ledger>
+    permission: foila.use
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -59,4 +68,10 @@ permissions:
     default: op
   foila.admin.groups:
     description: 查看與重新載入世界分組（背包群組、錢包）
+    default: op
+  foila.admin.gear:
+    description: 發裝備（/foilagear give）
+    default: op
+  foila.admin.guild:
+    description: 公會管理（強制解散、查看任何公會的流水帳）
     default: op

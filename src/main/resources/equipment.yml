@@ -1,0 +1,80 @@
+# 裝備：稀有度、隨機詞綴、裝備樣板、強化與修理（設計文件「裝備」）。修改後重新啟動生效。
+# 裝備資料存在物品上（不進資料庫）；屬性由 FoilaRPG 計算，放在對的部位、角色等級達到需求等級才生效。
+# 指令：/foilagear info|enhance|repair|list，管理員 /foilagear give <玩家> <樣板> [稀有度|random]
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+enabled: true
+# 強化與修理扣哪一種貨幣（economy.currencies）
+currency: rpg
+
+# 稀有度（由普通到傳說）：affixes 是 [最少, 最多] 詞綴數，weight 是隨機發放（random）時的權重，
+# color 是名稱顏色（white、green、aqua、light_purple、gold 等 Adventure 顏色名稱）
+rarities:
+  common:    {name: 普通, color: white,        affixes: [0, 0], weight: 50}
+  uncommon:  {name: 優良, color: green,        affixes: [0, 1], weight: 30}
+  rare:      {name: 稀有, color: aqua,         affixes: [1, 2], weight: 14}
+  epic:      {name: 史詩, color: light_purple, affixes: [2, 3], weight: 5}
+  legendary: {name: 傳說, color: gold,         affixes: [3, 4], weight: 1}
+
+# 詞綴池：stat 可用基礎屬性（str vit agi dex int luk）或衍生數值；op 為 add 或 scalar；
+# 抽到時在 min 到 max 之間依 step 取值；slots 可用 weapon、helmet、chest、legs、boots、offhand、armor（四件護甲）、all
+affixes:
+  sharp:      {name: 鋒利, stat: atk,                op: add, min: 1,    max: 6,    step: 1,    slots: [weapon], weight: 12}
+  savage:     {name: 兇猛, stat: damage_bonus,       op: add, min: 0.02, max: 0.08, step: 0.01, slots: [weapon], weight: 8}
+  precise:    {name: 精準, stat: accuracy,           op: add, min: 5,    max: 25,   step: 1,    slots: [weapon, helmet], weight: 10}
+  deadly:     {name: 致命, stat: crit_rate,          op: add, min: 0.01, max: 0.05, step: 0.01, slots: [weapon, helmet], weight: 8}
+  ruinous:    {name: 毀滅, stat: crit_damage,        op: add, min: 0.05, max: 0.25, step: 0.05, slots: [weapon], weight: 6}
+  arcane:     {name: 秘法, stat: matk,               op: add, min: 1,    max: 6,    step: 1,    slots: [weapon, offhand], weight: 10}
+  far_shot:   {name: 遠射, stat: ranged_bonus,       op: add, min: 0.02, max: 0.1,  step: 0.01, slots: [weapon], weight: 6}
+  sturdy:     {name: 堅固, stat: def,                op: add, min: 1,    max: 4,    step: 1,    slots: [armor], weight: 12}
+  warded:     {name: 抗魔, stat: mdef,               op: add, min: 1,    max: 4,    step: 1,    slots: [armor, offhand], weight: 10}
+  vital:      {name: 活力, stat: hp,                 op: add, min: 5,    max: 30,   step: 5,    slots: [armor], weight: 12}
+  swift:      {name: 迅捷, stat: move_speed,         op: scalar, min: 0.02, max: 0.06, step: 0.01, slots: [legs, boots], weight: 8}
+  elusive:    {name: 閃避, stat: evasion,            op: add, min: 5,    max: 20,   step: 1,    slots: [legs, boots], weight: 8}
+  focused:    {name: 專注, stat: cooldown_reduction, op: add, min: 0.01, max: 0.04, step: 0.01, slots: [helmet, offhand], weight: 6}
+  of_might:   {name: 力量, stat: str,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 6}
+  of_vigor:   {name: 體力, stat: vit,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 6}
+  of_agility: {name: 敏捷, stat: agi,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 6}
+  of_skill:   {name: 靈巧, stat: dex,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 6}
+  of_mind:    {name: 智力, stat: int,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 6}
+  of_fortune: {name: 幸運, stat: luk,                op: add, min: 1,    max: 5,    step: 1,    slots: [all], weight: 4}
+
+# 裝備樣板：material 原版材質；slot 部位；level 需求等級；stats 固定屬性；model-data 自訂模型（資源包，0 = 不用）
+templates:
+  # 武器
+  adventurer_sword: {name: 冒險者長劍, material: IRON_SWORD,      slot: weapon, level: 1,  stats: [{stat: atk, op: add, amount: 2}]}
+  wild_axe:         {name: 荒野戰斧,   material: IRON_AXE,        slot: weapon, level: 10, stats: [{stat: atk, op: add, amount: 5}, {stat: str, op: add, amount: 2}]}
+  knight_blade:     {name: 騎士之劍,   material: DIAMOND_SWORD,   slot: weapon, level: 25, stats: [{stat: atk, op: add, amount: 9}, {stat: vit, op: add, amount: 3}]}
+  hunter_bow:       {name: 獵人長弓,   material: BOW,             slot: weapon, level: 1,  stats: [{stat: ranged_bonus, op: add, amount: 0.05}, {stat: dex, op: add, amount: 2}]}
+  ranger_crossbow:  {name: 遊俠十字弓, material: CROSSBOW,        slot: weapon, level: 20, stats: [{stat: ranged_bonus, op: add, amount: 0.12}, {stat: dex, op: add, amount: 4}]}
+  apprentice_staff: {name: 學徒法杖,   material: BLAZE_ROD,       slot: weapon, level: 1,  stats: [{stat: matk, op: add, amount: 3}, {stat: int, op: add, amount: 2}]}
+  sage_staff:       {name: 賢者法杖,   material: BREEZE_ROD,      slot: weapon, level: 25, stats: [{stat: matk, op: add, amount: 9}, {stat: int, op: add, amount: 4}]}
+  holy_mace:        {name: 聖職權杖,   material: GOLDEN_SHOVEL,   slot: weapon, level: 10, stats: [{stat: matk, op: add, amount: 5}, {stat: vit, op: add, amount: 2}]}
+  # 副手
+  prayer_book:      {name: 祈禱聖典,   material: BOOK,            slot: offhand, level: 5, stats: [{stat: matk, op: add, amount: 2}, {stat: mp, op: add, amount: 10}]}
+  oak_shield:       {name: 橡木盾,     material: SHIELD,          slot: offhand, level: 5, stats: [{stat: def, op: add, amount: 2}, {stat: damage_reduction, op: add, amount: 0.03}]}
+  # 護甲
+  leather_hood:     {name: 皮革兜帽,   material: LEATHER_HELMET,     slot: helmet, level: 1,  stats: [{stat: def, op: add, amount: 1}]}
+  leather_vest:     {name: 皮革背心,   material: LEATHER_CHESTPLATE, slot: chest,  level: 1,  stats: [{stat: def, op: add, amount: 2}, {stat: hp, op: add, amount: 5}]}
+  leather_pants:    {name: 皮革長褲,   material: LEATHER_LEGGINGS,   slot: legs,   level: 1,  stats: [{stat: def, op: add, amount: 1}, {stat: evasion, op: add, amount: 5}]}
+  leather_boots:    {name: 皮革靴,     material: LEATHER_BOOTS,      slot: boots,  level: 1,  stats: [{stat: move_speed, op: scalar, amount: 0.02}]}
+  iron_helm:        {name: 鐵盔,       material: IRON_HELMET,        slot: helmet, level: 15, stats: [{stat: def, op: add, amount: 2}, {stat: hp, op: add, amount: 10}]}
+  iron_plate:       {name: 鐵製胸甲,   material: IRON_CHESTPLATE,    slot: chest,  level: 15, stats: [{stat: def, op: add, amount: 4}, {stat: hp, op: add, amount: 20}]}
+  iron_greaves:     {name: 鐵製護腿,   material: IRON_LEGGINGS,      slot: legs,   level: 15, stats: [{stat: def, op: add, amount: 3}]}
+  iron_sabatons:    {name: 鐵靴,       material: IRON_BOOTS,         slot: boots,  level: 15, stats: [{stat: def, op: add, amount: 1}, {stat: toughness, op: add, amount: 0.05}]}
+  mage_robe:        {name: 法師長袍,   material: LEATHER_CHESTPLATE, slot: chest,  level: 10, stats: [{stat: mdef, op: add, amount: 3}, {stat: mp, op: add, amount: 20}]}
+
+# 強化 +1 到 +max：success-rates、costs（貨幣）、material-counts 各 max 個，依序對應強化到 +1、+2…
+# 設計文件：+6 起有失敗率，失敗只扣材料與金幣，裝備不壞也不降級。每 +1 所有屬性 +bonus-per-level。
+enhance:
+  max: 10
+  bonus-per-level: 0.06
+  material: AMETHYST_SHARD
+  success-rates:   [1.0, 1.0, 1.0, 1.0, 1.0, 0.8, 0.65, 0.5, 0.35, 0.2]
+  costs:           [50, 100, 200, 350, 550, 800, 1100, 1500, 2000, 3000]
+  material-counts: [1, 1, 2, 2, 3, 4, 5, 6, 8, 10]
+
+# 修理：每 1 點耐久的費用 × (1 + 樣板等級 ÷ 10)；不是 FoilaRPG 裝備的物品以 1 級計
+repair:
+  cost-per-durability: 0.5

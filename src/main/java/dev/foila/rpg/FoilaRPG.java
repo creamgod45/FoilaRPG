@@ -104,11 +104,15 @@ public final class FoilaRPG extends JavaPlugin {
     private final AtomicBoolean servicesStarted = new AtomicBoolean();
     private dev.foila.rpg.config.SkillSystemSettings skillSettings = dev.foila.rpg.config.SkillSystemSettings.DEFAULTS;
     private dev.foila.rpg.skill.SkillService skillService;
+    private dev.foila.rpg.gear.GearSettings gearSettings;
+    private dev.foila.rpg.guild.GuildSettings guildSettings;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         saveResourceIfMissing("skills.yml");
+        saveResourceIfMissing("equipment.yml");
+        saveResourceIfMissing("guild.yml");
         Path data = getDataFolder().toPath();
         Path logs = data.resolve("logs");
 
@@ -137,6 +141,11 @@ public final class FoilaRPG extends JavaPlugin {
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds, parents);
             List<String> skillProblems = new ArrayList<>(dev.foila.rpg.skill.SkillExecutor.validate(skills));
             skillSettings = dev.foila.rpg.config.SkillSystemSettings.load(getConfig(), currencyIds, skillProblems);
+            gearSettings = dev.foila.rpg.gear.GearSettings.load(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "equipment.yml")), currencyIds,
+                    m -> org.bukkit.Material.matchMaterial(m) != null, skillProblems);
+            guildSettings = dev.foila.rpg.guild.GuildSettings.load(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "guild.yml")), currencyIds, skillProblems);
             if (!skillProblems.isEmpty()) {
                 throw new IllegalArgumentException(String.join("；", skillProblems));
             }
@@ -161,6 +170,12 @@ public final class FoilaRPG extends JavaPlugin {
                 sender.sendMessage(Component.text("提袋功能未啟用，或 FoilaRPG 在維護模式中。", NamedTextColor.RED));
                 return true;
             });
+            for (String name : List.of("foilagear", "foilaguild")) {
+                getCommand(name).setExecutor((sender, cmd, label, args) -> {
+                    sender.sendMessage(Component.text("FoilaRPG 維護模式中，請稍後再試。", NamedTextColor.RED));
+                    return true;
+                });
+            }
             for (String name : List.of("foilapay", "foilamoney")) {
                 getCommand(name).setExecutor((sender, cmd, label, args) -> {
                     sender.sendMessage(Component.text("經濟功能在維護中，請稍後再試。", NamedTextColor.RED));
@@ -291,7 +306,24 @@ public final class FoilaRPG extends JavaPlugin {
         skillService = new dev.foila.rpg.skill.SkillService(this, profiles, skillSettings,
                 w -> worldGroups.get().inventoryGroupOf(w), getLogger());
         skillService.setExecutor(new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger()));
-        profiles.setExtraModifiers(skillService::buffModifiers);
+        dev.foila.rpg.gear.EquipmentService equipment = new dev.foila.rpg.gear.EquipmentService(gearSettings,
+                new dev.foila.rpg.gear.GearItems(this), profiles);
+        profiles.setExtraModifiers(id -> {
+            List<dev.foila.rpg.core.StatModifier> buffs = skillService.buffModifiers(id);
+            List<dev.foila.rpg.core.StatModifier> gear = equipment.modifiers(id);
+            if (buffs.isEmpty()) {
+                return gear;
+            }
+            List<dev.foila.rpg.core.StatModifier> all = new ArrayList<>(gear);
+            all.addAll(buffs);
+            return all;
+        });
+        skillService.addTickHook(equipment::check);
+        getServer().getPluginManager().registerEvents(new dev.foila.rpg.gear.GearListener(this, equipment), this);
+        dev.foila.rpg.gear.GearCommand gearCmd = new dev.foila.rpg.gear.GearCommand(this, equipment, economy, getLogger());
+        getCommand("foilagear").setExecutor(gearCmd);
+        getCommand("foilagear").setTabCompleter(gearCmd);
+        startGuilds();
         profiles.setOnRecompute(skillService::onStatsChanged);
         getServer().getPluginManager().registerEvents(new dev.foila.rpg.skill.SkillListener(skillService), this);
         for (Player p : Bukkit.getOnlinePlayers()) {
@@ -317,6 +349,34 @@ public final class FoilaRPG extends JavaPlugin {
         }
         getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
                 + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
+    }
+
+    /** 公會基礎（guild.yml）。啟動時把全部公會載入記憶體；之後的變更走 GuildService 的單一寫入路徑。 */
+    private void startGuilds() {
+        if (!guildSettings.enabled()) {
+            getCommand("foilaguild").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("公會功能未啟用（guild.yml 的 enabled）", NamedTextColor.RED));
+                return true;
+            });
+            return;
+        }
+        dev.foila.rpg.guild.GuildService guilds = new dev.foila.rpg.guild.GuildService(
+                new dev.foila.rpg.guild.GuildRepository(database), guildSettings, economy, getLogger(),
+                (uuid, text) -> {
+                    Player p = Bukkit.getPlayer(uuid);
+                    if (p != null) {
+                        p.getScheduler().run(this, t -> p.sendMessage(Component.text(text, NamedTextColor.AQUA)), null);
+                    }
+                });
+        try {
+            guilds.loadAll();
+        } catch (Exception ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "載入公會失敗，公會指令停用", ex);
+            return;
+        }
+        dev.foila.rpg.guild.GuildCommand cmd = new dev.foila.rpg.guild.GuildCommand(this, guilds);
+        getCommand("foilaguild").setExecutor(cmd);
+        getCommand("foilaguild").setTabCompleter(cmd);
     }
 
     /** 依世界分割背包（world-inventories.enabled）。玩家存檔與資料庫的一致性見 {@link WorldInventoryService}。 */
