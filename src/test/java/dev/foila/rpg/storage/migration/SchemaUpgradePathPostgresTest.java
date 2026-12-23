@@ -311,7 +311,7 @@ class SchemaUpgradePathPostgresTest {
     /** 升到 HEAD 後的共同檢查。baselineUpTo：舊版插件記錄、應被補記 baseline 的最高版本。 */
     private void assertUpgradedToHead(Env e, int baselineUpTo, boolean hadEconomy) throws Exception {
         List<SchemaMigrator.Applied> rows = applied(e);
-        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7), rows.stream().map(SchemaMigrator.Applied::version).toList());
+        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8), rows.stream().map(SchemaMigrator.Applied::version).toList());
         int lastRank = 0;
         for (SchemaMigrator.Applied a : rows) {
             Migration m = Migrations.byVersion(a.version()).orElseThrow();
@@ -375,7 +375,7 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'revision'"));
 
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, true);
 
             DbBackupStore.BackupInfo b = onlyBackup(e);
@@ -397,7 +397,8 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertTrue(log.contains("結構驗證：通過"), log);
             Assertions.assertTrue(log.contains("v6 V6WorldInventoriesAndBags：成功"), log);
             Assertions.assertTrue(log.contains("v7 V7CurrencyPerWorldGroup：成功"), log);
-            Assertions.assertTrue(log.contains("結束：成功，v3 → v7"), log);
+            Assertions.assertTrue(log.contains("v8 V8SkillLoadoutAndGuilds：成功"), log);
+            Assertions.assertTrue(log.contains("結束：成功，v3 → v8"), log);
         }
     }
 
@@ -406,7 +407,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_f048777")) {
             buildF048777AtV4(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(5, 6, 7), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(5, 6, 7, 8), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 4, true);
             Assertions.assertEquals(4, onlyBackup(e).schemaVersion());
         }
@@ -417,7 +418,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_main")) {
             buildMainAtV3(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, false);
         }
     }
@@ -544,6 +545,19 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_rollback")) {
             buildF048777AtV4(e);
             e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));   // 備份 #1（v4）
+
+            // v8 → v7：會刪除公會與技能列，需要確認；玩家與公會資料表會先備份
+            e.exec("INSERT INTO foila_guild (name, name_key, tag, leader, currency) VALUES ('荒野', '荒野', 'WILD', '" + P1 + "', 'rpg')");
+            MigrationException needConfirm8 = Assertions.assertThrows(MigrationException.class,
+                    () -> e.q(conn -> e.m().rollback(conn, 7, false, false, "test")));
+            Assertions.assertTrue(needConfirm8.getMessage().contains("--confirm-data-loss"), needConfirm8.getMessage());
+            SchemaMigrator.RollbackOutcome r8 = e.q(conn -> e.m().rollback(conn, 7, true, false, "test"));
+            Assertions.assertEquals(8, r8.backup().schemaVersion());
+            Assertions.assertTrue(r8.backup().tables().stream().anyMatch(t -> t.table().equals("foila_guild") && t.rows() == 1));
+            Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema()"
+                    + " AND tablename LIKE 'foila_guild%'"));
+            Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema()"
+                    + " AND column_name = 'skill_loadout'"));
 
             // v7 → v6：會刪除 rpg 以外的貨幣，需要確認；經濟資料表會先備份
             e.exec("INSERT INTO foila_economy_account (uuid, currency, balance_cents) VALUES ('" + P1 + "', 'city', 70)",
@@ -682,7 +696,7 @@ class SchemaUpgradePathPostgresTest {
                     Assertions.assertTrue(old.getMessage().contains("Cannot unwrap"), old.getMessage());
 
                     List<Migration> done = e.m().migrateToLatestAndVerify(conn, "test");
-                    Assertions.assertEquals(List.of(6, 7), done.stream().map(Migration::version).toList());
+                    Assertions.assertEquals(List.of(6, 7, 8), done.stream().map(Migration::version).toList());
 
                     List<DbBackupStore.BackupInfo> backups = e.m().listBackups();
                     Assertions.assertEquals(2, backups.size(), "建到 v5 時一份（v0），升 v6 前一份（v5）");

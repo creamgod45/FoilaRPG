@@ -20,7 +20,8 @@ public final class Migrations {
             new V4Economy(),
             new V5RepairRevisionAndTxId(),
             new V6WorldInventoriesAndBags(),
-            new V7CurrencyPerWorldGroup()
+            new V7CurrencyPerWorldGroup(),
+            new V8SkillLoadoutAndGuilds()
     );
 
     static {

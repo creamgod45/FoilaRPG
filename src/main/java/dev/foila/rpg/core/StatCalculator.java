@@ -44,6 +44,14 @@ public final class StatCalculator {
     }
 
     public static Result compute(PlayerProfile.Snapshot s, RpgClass cls, SkillTree tree, Formulas formulas) {
+        return compute(s, cls, tree, formulas, java.util.List.of());
+    }
+
+    /**
+     * @param extra 技能以外的屬性修飾：裝備詞綴與強化、暫時增益（buff）。與技能修飾一起加總。
+     */
+    public static Result compute(PlayerProfile.Snapshot s, RpgClass cls, SkillTree tree, Formulas formulas,
+                                 java.util.List<StatModifier> extra) {
         Map<PrimaryAttribute, Double> addPrimary = new EnumMap<>(PrimaryAttribute.class);
         Map<PrimaryAttribute, Double> scalarPrimary = new EnumMap<>(PrimaryAttribute.class);
         Map<DerivedStat, Double> addDerived = new EnumMap<>(DerivedStat.class);
@@ -62,6 +70,18 @@ public final class StatCalculator {
                         }
                     }
                 });
+            }
+        }
+
+        if (extra != null) {
+            for (StatModifier m : extra) {
+                if (m.primary().isPresent()) {
+                    var target = m.operation() == StatModifier.Operation.ADD ? addPrimary : scalarPrimary;
+                    target.merge(m.primary().get(), m.amount(), Double::sum);
+                } else if (m.derived().isPresent()) {
+                    var target = m.operation() == StatModifier.Operation.ADD ? addDerived : scalarDerived;
+                    target.merge(m.derived().get(), m.amount(), Double::sum);
+                }
             }
         }
 

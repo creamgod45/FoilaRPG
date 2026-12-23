@@ -523,23 +523,44 @@ public record Settings(
             problems.add("缺少 classes 區段");
             return out;
         }
+        // 進階職業沒寫 base、growth、resource 時沿用來源職業，所以先讀完所有區段再建立
+        Map<String, ConfigurationSection> sections = new java.util.LinkedHashMap<>();
         for (String id : root.getKeys(false)) {
             ConfigurationSection s = root.getConfigurationSection(id);
             if (s == null) {
                 problems.add("職業 " + id + " 設定不是區段");
                 continue;
             }
+            sections.put(id, s);
+        }
+        for (Map.Entry<String, ConfigurationSection> e : sections.entrySet()) {
+            String id = e.getKey();
+            ConfigurationSection s = e.getValue();
             try {
                 String parent = s.getString("parent");
+                parent = parent == null || parent.isBlank() ? null : parent;
+                ConfigurationSection inherit = parent == null ? null : sections.get(parent);
+                ConfigurationSection baseSec = s.getConfigurationSection("base") != null || inherit == null
+                        ? s.getConfigurationSection("base") : inherit.getConfigurationSection("base");
+                ConfigurationSection growthSec = s.getConfigurationSection("growth") != null || inherit == null
+                        ? s.getConfigurationSection("growth") : inherit.getConfigurationSection("growth");
+                String resRaw = s.getString("resource", inherit == null ? "rage" : inherit.getString("resource", "rage"));
+                dev.foila.rpg.core.ResourceKind res = dev.foila.rpg.core.ResourceKind.find(resRaw).orElse(null);
+                if (res == null) {
+                    problems.add("職業 " + id + " 的 resource 必須是 rage、energy 或 mana");
+                    res = dev.foila.rpg.core.ResourceKind.RAGE;
+                }
                 out.add(new RpgClass(
                         id,
                         s.getString("name", id),
                         s.getString("description", ""),
                         s.getBoolean("default", false),
-                        parent == null || parent.isBlank() ? null : parent,
+                        parent,
                         Math.min(s.getInt("max-level", levelCap), levelCap),
-                        attributeMap(s.getConfigurationSection("base"), id + ".base", problems),
-                        attributeMap(s.getConfigurationSection("growth"), id + ".growth", problems)));
+                        attributeMap(baseSec, id + ".base", problems),
+                        attributeMap(growthSec, id + ".growth", problems),
+                        res,
+                        parent == null ? 1 : s.getInt("advance-level", 30)));
             } catch (IllegalArgumentException ex) {
                 problems.add(ex.getMessage());
             }
@@ -593,13 +614,40 @@ public record Settings(
                 sp == null ? 0 : sp.getDouble("z", 0));
     }
 
-    /** 從 skills.yml 讀取技能樹，並以職業 id 集合驗證。 */
+    /** 從 skills.yml 讀取技能樹，並以職業 id 集合驗證（沒有進階職業的舊呼叫端）。 */
     public static SkillTree loadSkills(FileConfiguration skillsCfg, Set<String> classIds) {
+        return loadSkills(skillsCfg, classIds, Map.of());
+    }
+
+    /**
+     * 從 skills.yml 讀取技能樹。
+     *
+     * @param parents 職業 → 來源職業（進階職業的技能前置可以是來源職業的技能）
+     */
+    public static SkillTree loadSkills(FileConfiguration skillsCfg, Set<String> classIds, Map<String, String> parents) {
         List<SkillTree.Skill> skills = new ArrayList<>();
         List<String> problems = new ArrayList<>();
         ConfigurationSection root = skillsCfg.getConfigurationSection("skills");
         if (root == null) {
             throw new IllegalArgumentException("skills.yml 缺少 skills 區段");
+        }
+        Map<Integer, Integer> tierPoints = new java.util.TreeMap<>();
+        ConfigurationSection tp = skillsCfg.getConfigurationSection("tier-points");
+        if (tp == null) {
+            tierPoints.putAll(SkillTree.DEFAULT_TIER_POINTS);
+        } else {
+            for (String k : tp.getKeys(false)) {
+                try {
+                    int tier = Integer.parseInt(k.trim());
+                    int pts = tp.getInt(k);
+                    if (tier < 1 || pts < 0) {
+                        throw new NumberFormatException();
+                    }
+                    tierPoints.put(tier, pts);
+                } catch (NumberFormatException ex) {
+                    problems.add("tier-points 的 " + k + " 必須是「層級（1 起）: 點數（0 以上）」");
+                }
+            }
         }
         for (String id : root.getKeys(false)) {
             ConfigurationSection s = root.getConfigurationSection(id);
@@ -618,19 +666,42 @@ public record Settings(
                     problems.add("技能 " + id + " 的屬性修飾錯誤：" + ex.getMessage());
                 }
             }
-            skills.add(new SkillTree.Skill(
-                    id,
-                    s.getString("class", ""),
-                    s.getString("name", id),
-                    s.getInt("cost", 1),
-                    s.getStringList("requires"),
-                    mods));
+            try {
+                SkillTree.Type type = SkillTree.Type.parse(s.getString("type"));
+                dev.foila.rpg.core.ActiveSkill active = null;
+                if (type.castable()) {
+                    List<dev.foila.rpg.core.SkillEffect> effects = dev.foila.rpg.core.SkillEffects.parseList(
+                            s.getList("effects"), "技能 " + id, problems, false);
+                    if (effects.isEmpty()) {
+                        problems.add("技能 " + id + " 是主動技能，但沒有可用的 effects");
+                        continue;
+                    }
+                    active = new dev.foila.rpg.core.ActiveSkill(s.getDouble("resource-cost", 0),
+                            s.getDouble("cooldown", 0), effects);
+                }
+                skills.add(new SkillTree.Skill(
+                        id,
+                        s.getString("class", ""),
+                        s.getString("name", id),
+                        s.getInt("cost", 1),
+                        s.getStringList("requires"),
+                        mods,
+                        s.getString("branch", "core"),
+                        s.getInt("tier", 1),
+                        type,
+                        s.getInt("level", 1),
+                        active,
+                        s.getString("description", "")));
+            } catch (IllegalArgumentException ex) {
+                problems.add(ex.getMessage());
+            }
         }
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException(String.join("；", problems));
         }
         try {
-            return new SkillTree(skills, classIds);
+            int maxUlt = skillsCfg.getInt("max-ultimates", Integer.MAX_VALUE);
+            return new SkillTree(skills, classIds, parents, tierPoints, maxUlt);
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException(ex.getMessage(), ex);
         }

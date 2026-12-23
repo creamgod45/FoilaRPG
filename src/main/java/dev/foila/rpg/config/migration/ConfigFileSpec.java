@@ -46,11 +46,13 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
             new ConfigV9WorldInventoriesAndBags(),
             new ConfigV10ClientGameModeSwitcher(),
             new ConfigV11SplitCurrencies(),
-            new ConfigV12WorldGroups()));
+            new ConfigV12WorldGroups(),
+            new ConfigV13ClassesAndSkillSystem()));
 
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(
-            new SkillsV1Baseline()));
+            new SkillsV1Baseline(),
+            new SkillsV2BranchesAndActives()));
 
     public static List<ConfigFileSpec> all() {
         return List.of(CONFIG, SKILLS);

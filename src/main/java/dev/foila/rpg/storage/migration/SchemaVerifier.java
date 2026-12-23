@@ -43,6 +43,8 @@ public final class SchemaVerifier {
             new Col("foila_player", "attr_int", "integer", true),
             new Col("foila_player", "attr_luk", "integer", true),
             new Col("foila_player", "revision", "bigint", true),
+            new Col("foila_player", "skill_loadout", "character varying", true),
+            new Col("foila_player", "skill_resets", "integer", true),
 
             new Col("foila_player_skill", "uuid", "uuid", true),
             new Col("foila_player_skill", "skill_id", "character varying", true),
@@ -78,7 +80,38 @@ public final class SchemaVerifier {
             new Col("foila_bag", "last_opened_by", "uuid", false),
             new Col("foila_bag", "last_opened_at", "timestamp with time zone", false),
             new Col("foila_bag", "created_at", "timestamp with time zone", true),
-            new Col("foila_bag", "updated_at", "timestamp with time zone", true)
+            new Col("foila_bag", "updated_at", "timestamp with time zone", true),
+
+            new Col("foila_guild", "id", "bigint", true),
+            new Col("foila_guild", "name", "character varying", true),
+            new Col("foila_guild", "name_key", "character varying", true),
+            new Col("foila_guild", "tag", "character varying", true),
+            new Col("foila_guild", "leader", "uuid", true),
+            new Col("foila_guild", "level", "integer", true),
+            new Col("foila_guild", "currency", "character varying", true),
+            new Col("foila_guild", "funds_cents", "bigint", true),
+            new Col("foila_guild", "created_at", "timestamp with time zone", true),
+            new Col("foila_guild", "updated_at", "timestamp with time zone", true),
+
+            new Col("foila_guild_member", "uuid", "uuid", true),
+            new Col("foila_guild_member", "guild_id", "bigint", true),
+            new Col("foila_guild_member", "name", "character varying", true),
+            new Col("foila_guild_member", "rank", "character varying", true),
+            new Col("foila_guild_member", "contribution", "bigint", true),
+            new Col("foila_guild_member", "joined_at", "timestamp with time zone", true),
+
+            new Col("foila_guild_rank_perm", "guild_id", "bigint", true),
+            new Col("foila_guild_rank_perm", "rank", "character varying", true),
+            new Col("foila_guild_rank_perm", "perms", "integer", true),
+
+            new Col("foila_guild_ledger", "id", "bigint", true),
+            new Col("foila_guild_ledger", "guild_id", "bigint", true),
+            new Col("foila_guild_ledger", "actor", "uuid", false),
+            new Col("foila_guild_ledger", "kind", "character varying", true),
+            new Col("foila_guild_ledger", "amount_cents", "bigint", true),
+            new Col("foila_guild_ledger", "balance_after_cents", "bigint", true),
+            new Col("foila_guild_ledger", "note", "character varying", true),
+            new Col("foila_guild_ledger", "created_at", "timestamp with time zone", true)
     );
 
     /** 必須存在的唯一鍵（主鍵或唯一約束／唯一索引，欄位集合完全相同即可）。 */
@@ -89,7 +122,10 @@ public final class SchemaVerifier {
             "foila_economy_account", List.of(Set.of("uuid", "currency")),
             "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id")),
             "foila_world_inventory", List.of(Set.of("uuid", "group_id")),
-            "foila_bag", List.of(Set.of("bag_id"))
+            "foila_bag", List.of(Set.of("bag_id")),
+            "foila_guild", List.of(Set.of("id"), Set.of("name_key")),
+            "foila_guild_member", List.of(Set.of("uuid")),
+            "foila_guild_rank_perm", List.of(Set.of("guild_id", "rank"))
     );
 
     private static final String COLUMNS_SQL = """

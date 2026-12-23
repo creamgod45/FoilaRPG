@@ -1,0 +1,76 @@
+# config.yml v13 新增的內容（ConfigV13ClassesAndSkillSystem 使用，已發布後不可修改）
+classes:
+  warrior:
+    resource: rage
+  ranger:
+    resource: energy
+  mage:
+    name: 法師
+    description: 範圍魔法傷害，主攻智力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 3, vit: 5, agi: 5, dex: 6, int: 12, luk: 5}
+    growth: {str: 0.2, vit: 0.5, agi: 0.4, dex: 0.4, int: 1.4, luk: 0.5}
+  priest:
+    name: 祭司
+    description: 治療與增益，主攻智力與體力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 4, vit: 7, agi: 4, dex: 5, int: 10, luk: 6}
+    growth: {str: 0.3, vit: 0.8, agi: 0.3, dex: 0.3, int: 1.1, luk: 0.6}
+  guardian:
+    name: 守護者
+    description: 戰士 30 級進階：坦克，擅長保護隊友。
+    parent: warrior
+    advance-level: 30
+  berserker:
+    name: 狂戰士
+    description: 戰士 30 級進階：放棄防守換取爆發。
+    parent: warrior
+    advance-level: 30
+  sniper:
+    name: 狙擊手
+    description: 遊俠 30 級進階：遠距離高傷害。
+    parent: ranger
+    advance-level: 30
+  trapper:
+    name: 陷阱師
+    description: 遊俠 30 級進階：陷阱與控場。
+    parent: ranger
+    advance-level: 30
+  elementalist:
+    name: 元素使
+    description: 法師 30 級進階：元素範圍傷害。
+    parent: mage
+    advance-level: 30
+  chronomancer:
+    name: 時空術士
+    description: 法師 30 級進階：時間控場與冷卻縮減。
+    parent: mage
+    advance-level: 30
+  cleric:
+    name: 聖職者
+    description: 祭司 30 級進階：大範圍治療。
+    parent: priest
+    advance-level: 30
+  hexer:
+    name: 咒術師
+    description: 祭司 30 級進階：詛咒與削弱。
+    parent: priest
+    advance-level: 30
+skill-system:
+  enabled: true
+  action-bar: true
+  global-cooldown-ms: 400
+  allowed-groups: [rpg]
+  resources:
+    rage: {max: 100, per-hit: 8, per-damage-taken: 1.5, decay-per-second: 5, combat-seconds: 8}
+    energy: {max: 100, regen-per-second: 12}
+    mana: {regen-percent: 0.02}
+  reset:
+    base-cost: 500
+    growth: 1.5
+    max-cost: 50000
+    currency: rpg

@@ -57,6 +57,12 @@ public final class CombatListener implements Listener {
         if (!(event.getEntity() instanceof LivingEntity victim)) {
             return;
         }
+        java.util.OptionalDouble skill = dev.foila.rpg.skill.SkillDamage.current();
+        if (skill.isPresent()) {
+            // 技能傷害已在施法時用核心公式結算（命中、暴擊、增減傷），這裡只寫回，不重擲
+            event.setDamage(skill.getAsDouble());
+            return;
+        }
         Formulas formulas = profiles.formulas();
         Formulas.CombatRules rules = formulas.combat();
 

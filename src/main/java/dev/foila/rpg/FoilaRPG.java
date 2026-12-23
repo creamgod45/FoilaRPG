@@ -102,6 +102,8 @@ public final class FoilaRPG extends JavaPlugin {
     private BagSettings bagSettings = BagSettings.DISABLED;
     private BagService bags;
     private final AtomicBoolean servicesStarted = new AtomicBoolean();
+    private dev.foila.rpg.config.SkillSystemSettings skillSettings = dev.foila.rpg.config.SkillSystemSettings.DEFAULTS;
+    private dev.foila.rpg.skill.SkillService skillService;
 
     @Override
     public void onEnable() {
@@ -129,8 +131,15 @@ public final class FoilaRPG extends JavaPlugin {
             GameModeSwitcherSettings switcherSettings = GameModeSwitcherSettings.load(getConfig());
             classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
+            java.util.Map<String, String> parents = new java.util.HashMap<>();
+            classes.all().stream().filter(RpgClass::advanced).forEach(c -> parents.put(c.id(), c.parentClass()));
             skills = Settings.loadSkills(
-                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds);
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds, parents);
+            List<String> skillProblems = new ArrayList<>(dev.foila.rpg.skill.SkillExecutor.validate(skills));
+            skillSettings = dev.foila.rpg.config.SkillSystemSettings.load(getConfig(), currencyIds, skillProblems);
+            if (!skillProblems.isEmpty()) {
+                throw new IllegalArgumentException(String.join("；", skillProblems));
+            }
 
             // F3+F4 切換器權限不碰資料庫，維護模式下也照常運作（管理員處理問題時用得到）
             GameModeSwitcher.start(this, switcherSettings, getLogger());
@@ -279,7 +288,17 @@ public final class FoilaRPG extends JavaPlugin {
         startWorldInventories();
         startBags();
 
-        FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
+        skillService = new dev.foila.rpg.skill.SkillService(this, profiles, skillSettings,
+                w -> worldGroups.get().inventoryGroupOf(w), getLogger());
+        skillService.setExecutor(new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger()));
+        profiles.setExtraModifiers(skillService::buffModifiers);
+        profiles.setOnRecompute(skillService::onStatsChanged);
+        getServer().getPluginManager().registerEvents(new dev.foila.rpg.skill.SkillListener(skillService), this);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            skillService.onJoin(p);
+        }
+
+        FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap(), skillService, economy);
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
 
@@ -296,7 +315,8 @@ public final class FoilaRPG extends JavaPlugin {
                     });
             economy.load(p.getUniqueId());
         }
-        getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
+        getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
+                + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
     }
 
     /** 依世界分割背包（world-inventories.enabled）。玩家存檔與資料庫的一致性見 {@link WorldInventoryService}。 */
@@ -381,6 +401,9 @@ public final class FoilaRPG extends JavaPlugin {
         }
         if (boss != null) {
             boss.shutdown();
+        }
+        if (skillService != null) {
+            skillService.shutdown();
         }
         if (economy != null) {
             try {

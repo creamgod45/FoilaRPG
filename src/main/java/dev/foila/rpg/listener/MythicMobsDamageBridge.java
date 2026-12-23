@@ -96,6 +96,12 @@ public final class MythicMobsDamageBridge implements Listener {
         if (failed || !(event.getEntity() instanceof LivingEntity victim) || !involvesMythicMob(event)) {
             return;
         }
+        java.util.OptionalDouble skill = dev.foila.rpg.skill.SkillDamage.current();
+        if (skill.isPresent()) {
+            // FoilaRPG 技能：傷害已用核心公式算好（MythicMobs 在較早階段改過的數字也以技能為準）
+            event.setDamage(skill.getAsDouble());
+            return;
+        }
         Formulas formulas = profiles.formulas();
         Formulas.CombatRules rules = formulas.combat();
         Player attackerPlayer = source(event.getDamager()) instanceof Player p ? p : null;

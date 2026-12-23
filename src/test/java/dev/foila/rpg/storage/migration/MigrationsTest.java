@@ -26,6 +26,7 @@ class MigrationsTest {
         RELEASED.put(5, "e085bc46ac0b2812f6c1176d9681b3e9f556ced7033ecd639f8131e014e47d0e");
         RELEASED.put(6, "9aedc57aadac5e57dcb5327f307df1eb5308c8b563fbb4de1d6177d98e6aada9");
         RELEASED.put(7, "9aff21dfe7e393bd4443a215abe1700ba90fdca683c1632c3c439ebe786da411");
+        RELEASED.put(8, "54fed723df26396135118db530f7e742d947811bd9e0d61aec991cfd0880f1cb");
     }
 
     @Test
@@ -48,7 +49,7 @@ class MigrationsTest {
         }
         Assertions.assertEquals(all.size(), all.stream().map(Migration::name).distinct().count());
         Assertions.assertEquals(Migrations.latest(), Database.SCHEMA_VERSION);
-        Assertions.assertEquals(7, Migrations.latest());
+        Assertions.assertEquals(8, Migrations.latest());
     }
 
     @Test

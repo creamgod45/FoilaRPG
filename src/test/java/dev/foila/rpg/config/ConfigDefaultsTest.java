@@ -46,16 +46,42 @@ class ConfigDefaultsTest {
             Assertions.assertNotNull(s.formulas().get(d), "缺少公式 " + d);
         }
         RpgClass.Registry reg = new RpgClass.Registry(s.classes());
-        Assertions.assertEquals(Set.of("warrior", "ranger"),
+        Assertions.assertEquals(Set.of("warrior", "ranger", "mage", "priest", "guardian", "berserker", "sniper",
+                        "trapper", "elementalist", "chronomancer", "cleric", "hexer"),
                 reg.all().stream().map(RpgClass::id).collect(Collectors.toSet()));
+        Assertions.assertEquals(Set.of("warrior", "ranger", "mage", "priest"),
+                reg.all().stream().filter(RpgClass::defaultClass).map(RpgClass::id).collect(Collectors.toSet()));
+        Assertions.assertEquals(dev.foila.rpg.core.ResourceKind.RAGE, reg.find("warrior").orElseThrow().resource());
+        Assertions.assertEquals(dev.foila.rpg.core.ResourceKind.ENERGY, reg.find("ranger").orElseThrow().resource());
+        Assertions.assertEquals(dev.foila.rpg.core.ResourceKind.MANA, reg.find("cleric").orElseThrow().resource(),
+                "進階職業沿用來源職業的資源");
+        Assertions.assertEquals(30, reg.find("guardian").orElseThrow().advanceLevel());
+        Assertions.assertEquals(Set.of("guardian", "warrior"), reg.lineage("guardian"));
     }
 
     @Test
     void defaultSkillTreeValidatesAgainstDefaultClasses() throws Exception {
         Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
-        SkillTree tree = Settings.loadSkills(resource("skills.yml"), Set.of("warrior", "ranger"));
-        Assertions.assertEquals(6, tree.all().size());
-        Assertions.assertNotNull(s);
+        RpgClass.Registry reg = new RpgClass.Registry(s.classes());
+        java.util.Map<String, String> parents = new java.util.HashMap<>();
+        reg.all().stream().filter(RpgClass::advanced).forEach(c -> parents.put(c.id(), c.parentClass()));
+        SkillTree tree = Settings.loadSkills(resource("skills.yml"),
+                reg.all().stream().map(RpgClass::id).collect(Collectors.toSet()), parents);
+        Assertions.assertEquals(88, tree.all().size());
+        Assertions.assertEquals(1, tree.maxUltimates());
+        for (String cls : List.of("warrior", "ranger", "mage", "priest")) {
+            List<SkillTree.Skill> own = tree.forClass(cls);
+            Assertions.assertEquals(3, own.stream().map(SkillTree.Skill::branch).distinct().count(), cls + " 三條分支");
+            Assertions.assertEquals(3, own.stream().filter(k -> k.type() == SkillTree.Type.ULTIMATE).count(),
+                    cls + " 每條分支一個終極技能");
+            Assertions.assertTrue(own.stream().filter(k -> k.type() == SkillTree.Type.ACTIVE).count() >= 6, cls);
+        }
+        dev.foila.rpg.config.SkillSystemSettings sys = dev.foila.rpg.config.SkillSystemSettings.load(
+                resource("config.yml"), Set.of("rpg", "city"), new java.util.ArrayList<>());
+        Assertions.assertEquals(Set.of("rpg"), sys.allowedGroups());
+        Assertions.assertEquals(50_000L, sys.resetCostCents(0));
+        Assertions.assertEquals(75_000L, sys.resetCostCents(1));
+        Assertions.assertEquals(5_000_000L, sys.resetCostCents(50));
     }
 
     @Test

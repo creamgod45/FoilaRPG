@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 12）
+# FoilaRPG 設定（config-version 13）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 12
+config-version: 13
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -226,21 +226,101 @@ client:
     # 每隔幾秒重新確認一次線上玩家（例如被 deop 後補送）；0 = 關閉。LuckPerms 權限變動會立即處理
     resync-seconds: 30
 
+# 職業：default: true 是可直接選的初始職業；parent 是進階職業的來源職業，advance-level 是轉職等級。
+# 進階職業沒寫 base、growth、resource 時沿用來源職業。resource：rage（怒氣）、energy（能量）、mana（法力）。
 classes:
   warrior:
     name: 戰士
-    description: 近戰重裝，主攻力量與體力。
+    description: 近戰重裝，主攻力量與體力。資源是怒氣。
     default: true
     max-level: 60
+    resource: rage
     base:   {str: 10, vit: 9, agi: 4, dex: 4, int: 2, luk: 3}
     growth: {str: 1.2, vit: 1.0, agi: 0.3, dex: 0.3, int: 0.1, luk: 0.2}
   ranger:
     name: 遊俠
-    description: 遠程與機動，主攻靈巧與敏捷。
+    description: 遠程與機動，主攻靈巧與敏捷。資源是能量。
     default: true
     max-level: 60
+    resource: energy
     base:   {str: 4, vit: 6, agi: 10, dex: 10, int: 4, luk: 6}
     growth: {str: 0.3, vit: 0.6, agi: 1.2, dex: 1.2, int: 0.4, luk: 0.8}
+
+  mage:
+    name: 法師
+    description: 範圍魔法傷害，主攻智力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 3, vit: 5, agi: 5, dex: 6, int: 12, luk: 5}
+    growth: {str: 0.2, vit: 0.5, agi: 0.4, dex: 0.4, int: 1.4, luk: 0.5}
+  priest:
+    name: 祭司
+    description: 治療與增益，主攻智力與體力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 4, vit: 7, agi: 4, dex: 5, int: 10, luk: 6}
+    growth: {str: 0.3, vit: 0.8, agi: 0.3, dex: 0.3, int: 1.1, luk: 0.6}
+  guardian:
+    name: 守護者
+    description: 戰士 30 級進階：坦克，擅長保護隊友。
+    parent: warrior
+    advance-level: 30
+  berserker:
+    name: 狂戰士
+    description: 戰士 30 級進階：放棄防守換取爆發。
+    parent: warrior
+    advance-level: 30
+  sniper:
+    name: 狙擊手
+    description: 遊俠 30 級進階：遠距離高傷害。
+    parent: ranger
+    advance-level: 30
+  trapper:
+    name: 陷阱師
+    description: 遊俠 30 級進階：陷阱與控場。
+    parent: ranger
+    advance-level: 30
+  elementalist:
+    name: 元素使
+    description: 法師 30 級進階：元素範圍傷害。
+    parent: mage
+    advance-level: 30
+  chronomancer:
+    name: 時空術士
+    description: 法師 30 級進階：時間控場與冷卻縮減。
+    parent: mage
+    advance-level: 30
+  cleric:
+    name: 聖職者
+    description: 祭司 30 級進階：大範圍治療。
+    parent: priest
+    advance-level: 30
+  hexer:
+    name: 咒術師
+    description: 祭司 30 級進階：詛咒與削弱。
+    parent: priest
+    advance-level: 30
+
+# 主動技能：按 F 切換技能模式（蹲下按 F 仍是原版交換主副手），快捷欄 1 到 4 施放技能列的技能（/foila bind 設定）。
+# allowed-groups：哪些背包群組（world-groups.inventories）可以用技能，預設只有冷兵器 RPG 世界。
+# resources：怒氣（攻擊與受傷累積、脫戰消退）、能量（固定回復）、法力（上限是 MP，每秒回復比例）。
+# reset：技能樹重置（/foila skills reset）的費用，第 n 次 = base-cost × growth^(n-1)，最多 max-cost，從 currency 的錢包扣。
+skill-system:
+  enabled: true
+  action-bar: true
+  global-cooldown-ms: 400
+  allowed-groups: [rpg]
+  resources:
+    rage: {max: 100, per-hit: 8, per-damage-taken: 1.5, decay-per-second: 5, combat-seconds: 8}
+    energy: {max: 100, regen-per-second: 12}
+    mana: {regen-percent: 0.02}
+  reset:
+    base-cost: 500
+    growth: 1.5
+    max-cost: 50000
+    currency: rpg
 
 boss:
   enabled: true

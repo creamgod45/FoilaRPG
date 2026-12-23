@@ -4,12 +4,12 @@ main: dev.foila.rpg.FoilaRPG
 api-version: '1.21'
 folia-supported: true
 softdepend: [Vault, EliteMobs, MythicMobs, WorldManager, LuckPerms]
-description: 荒野冒險核心 RPG：六大基礎屬性、職業、技能樹、Boss 與壓測。
+description: 荒野冒險核心 RPG：六大基礎屬性、四職業與進階、技能樹與主動技能、Boss 與壓測。
 author: Laifu
 commands:
   foila:
-    description: FoilaRPG 指令（status、class、attr、skills、unlock、boss、bench）
-    usage: /foila <status|class|attr|skills|unlock|boss|bench>
+    description: FoilaRPG 指令（status、class、advance、attr、skills、unlock、bind、mode、boss、bench）
+    usage: /foila <status|class|advance|attr|skills [reset]|unlock|bind|mode|boss|bench>
     permission: foila.use
   foiladb:
     description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）

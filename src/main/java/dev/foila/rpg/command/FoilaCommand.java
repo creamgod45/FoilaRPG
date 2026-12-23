@@ -27,30 +27,54 @@ import java.util.Set;
 /** /foila 指令。玩家指令免權限；boss 與 bench 需要 foila.admin。 */
 public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBS = List.of("status", "class", "attr", "skills", "unlock", "boss", "bench");
+    private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "unlock", "bind",
+            "mode", "boss", "bench");
 
     private final ProfileService profiles;
     private final BossService boss;
     private final int levelCap;
+    private final dev.foila.rpg.skill.SkillService skillService;
+    private final dev.foila.rpg.economy.EconomyService economy;
 
     public FoilaCommand(ProfileService profiles, BossService boss, int levelCap) {
+        this(profiles, boss, levelCap, null, null);
+    }
+
+    public FoilaCommand(ProfileService profiles, BossService boss, int levelCap,
+                        dev.foila.rpg.skill.SkillService skillService, dev.foila.rpg.economy.EconomyService economy) {
         this.profiles = profiles;
         this.boss = boss;
         this.levelCap = levelCap;
+        this.skillService = skillService;
+        this.economy = economy;
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage(Component.text("用法：/foila status|class|skills|unlock|boss|bench", NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text("用法：/foila status|class|advance|attr|skills|unlock|bind|mode|boss|bench",
+                    NamedTextColor.YELLOW));
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "status" -> requirePlayer(sender, this::status);
             case "class" -> requirePlayer(sender, p -> chooseClass(p, args));
             case "attr" -> requirePlayer(sender, p -> spendAttribute(p, args));
-            case "skills" -> requirePlayer(sender, this::listSkills);
+            case "skills" -> requirePlayer(sender, p -> {
+                if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {
+                    resetSkills(p, args.length >= 3 && args[2].equalsIgnoreCase("confirm"));
+                } else {
+                    listSkills(p);
+                }
+            });
             case "unlock" -> requirePlayer(sender, p -> unlock(p, args));
+            case "advance" -> requirePlayer(sender, p -> advance(p, args));
+            case "bind" -> requirePlayer(sender, p -> bind(p, args));
+            case "mode" -> requirePlayer(sender, p -> {
+                if (skillService != null) {
+                    skillService.toggleMode(p);
+                }
+            });
             case "boss" -> requireAdmin(sender, () -> bossCommand(sender, args));
             case "bench" -> requireAdmin(sender, () -> bench(sender, args));
             default -> sender.sendMessage(Component.text("未知子指令：" + args[0], NamedTextColor.RED));
@@ -147,13 +171,141 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             p.sendMessage(Component.text("請先選擇職業：/foila class <職業>", NamedTextColor.YELLOW));
             return;
         }
-        p.sendMessage(Component.text("技能點：" + s.skillPoints(), NamedTextColor.AQUA));
-        for (SkillTree.Skill skill : profiles.skills().forClass(s.classId())) {
+        SkillTree tree = profiles.skills();
+        p.sendMessage(Component.text("技能點：" + s.skillPoints() + "　技能列：" + String.join(" | ",
+                s.loadout().stream().map(id -> id.isEmpty() ? "－" : tree.find(id).map(SkillTree.Skill::name).orElse(id))
+                        .toList()), NamedTextColor.AQUA));
+        java.util.Set<String> lineage = profiles.lineage(p.getUniqueId());
+        String lastHeader = "";
+        for (SkillTree.Skill skill : tree.forLineage(lineage)) {
+            String header = skill.classId() + " / " + skill.branch();
+            if (!header.equals(lastHeader)) {
+                int invested = tree.pointsInBranch(skill.classId(), skill.branch(), s.unlocked());
+                p.sendMessage(Component.text("── " + profiles.classes().find(skill.classId()).map(RpgClass::name)
+                        .orElse(skill.classId()) + "・" + skill.branch() + "（已投入 " + invested + " 點）", NamedTextColor.GOLD));
+                lastHeader = header;
+            }
             String state = s.unlocked().contains(skill.id()) ? "[已學會]" : "[未學會]";
+            String kind = switch (skill.type()) {
+                case PASSIVE -> "被動";
+                case ACTIVE -> "主動";
+                case ULTIMATE -> "終極";
+            };
             String req = skill.requires().isEmpty() ? "" : "　前置：" + String.join(",", skill.requires());
-            p.sendMessage(Component.text(state + " " + skill.id() + "　" + skill.name()
-                    + "　消耗 " + skill.cost() + req, NamedTextColor.GRAY));
+            String gate = "　第" + skill.tier() + "層（需 " + tree.tierPoints().getOrDefault(skill.tier(), 0) + " 點）"
+                    + (skill.minLevel() > 1 ? "　" + skill.minLevel() + " 級" : "");
+            String cast = skill.active() == null ? "" : String.format(Locale.ROOT, "　資源 %.0f　冷卻 %.0fs",
+                    skill.active().cost(), skill.active().cooldownSeconds());
+            p.sendMessage(Component.text(state + " " + skill.id() + "　" + skill.name() + "（" + kind + "）"
+                    + "　消耗 " + skill.cost() + gate + req + cast, s.unlocked().contains(skill.id())
+                    ? NamedTextColor.GREEN : NamedTextColor.GRAY));
+            if (!skill.description().isEmpty()) {
+                p.sendMessage(Component.text("    " + skill.description(), NamedTextColor.DARK_GRAY));
+            }
         }
+        p.sendMessage(Component.text("學技能：/foila unlock <id>　放進技能列：/foila bind <1-4> <id>　重置：/foila skills reset",
+                NamedTextColor.YELLOW));
+    }
+
+    private void bind(Player p, String[] args) {
+        if (args.length < 3) {
+            p.sendMessage(Component.text("用法：/foila bind <1-4> <技能 id|clear>", NamedTextColor.YELLOW));
+            return;
+        }
+        int slot;
+        try {
+            slot = Integer.parseInt(args[1]) - 1;
+        } catch (NumberFormatException ex) {
+            slot = -1;
+        }
+        if (slot < 0 || slot >= PlayerProfile.Snapshot.LOADOUT_SLOTS) {
+            p.sendMessage(Component.text("格數必須是 1 到 " + PlayerProfile.Snapshot.LOADOUT_SLOTS, NamedTextColor.RED));
+            return;
+        }
+        Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
+        if (opt.isEmpty()) {
+            p.sendMessage(Component.text("資料載入中，請稍後再試", NamedTextColor.YELLOW));
+            return;
+        }
+        String id = args[2].toLowerCase(Locale.ROOT);
+        if (id.equals("clear")) {
+            opt.get().bind(slot, "");
+            p.sendMessage(Component.text("已清空技能列第 " + (slot + 1) + " 格", NamedTextColor.GREEN));
+            return;
+        }
+        Optional<SkillTree.Skill> skill = profiles.skills().find(id);
+        if (skill.isEmpty() || !skill.get().type().castable()) {
+            p.sendMessage(Component.text("只能放主動或終極技能", NamedTextColor.RED));
+            return;
+        }
+        if (!opt.get().bind(slot, id)) {
+            p.sendMessage(Component.text("還沒學會這個技能", NamedTextColor.RED));
+            return;
+        }
+        p.sendMessage(Component.text("技能列第 " + (slot + 1) + " 格：" + skill.get().name()
+                + "（按 F 進入技能模式後按 " + (slot + 1) + " 施放）", NamedTextColor.GREEN));
+    }
+
+    private void advance(Player p, String[] args) {
+        Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
+        if (opt.isEmpty()) {
+            p.sendMessage(Component.text("資料載入中，請稍後再試", NamedTextColor.YELLOW));
+            return;
+        }
+        if (args.length < 2) {
+            List<RpgClass> options = profiles.classes().advancementsOf(opt.get().classId());
+            if (options.isEmpty()) {
+                p.sendMessage(Component.text("目前職業沒有可轉的進階職業", NamedTextColor.YELLOW));
+                return;
+            }
+            for (RpgClass c : options) {
+                p.sendMessage(Component.text(c.id() + "　" + c.name() + "（" + c.advanceLevel() + " 級）　"
+                        + c.description(), NamedTextColor.AQUA));
+            }
+            p.sendMessage(Component.text("用法：/foila advance <職業>（二選一，選了不能換）", NamedTextColor.YELLOW));
+            return;
+        }
+        String target = args[1].toLowerCase(Locale.ROOT);
+        String msg = switch (profiles.advance(p, target)) {
+            case OK -> "已轉職為 " + profiles.classes().find(target).map(RpgClass::name).orElse(target)
+                    + "，可以學新的技能了：/foila skills";
+            case NOT_ADVANCED_CLASS -> "這不是進階職業";
+            case WRONG_SOURCE_CLASS -> "目前職業不能轉成這個職業";
+            case LEVEL_TOO_LOW -> "等級不夠，需要 " + profiles.classes().find(target).map(RpgClass::advanceLevel)
+                    .orElse(30) + " 級";
+        };
+        p.sendMessage(Component.text(msg, msg.startsWith("已轉職") ? NamedTextColor.GREEN : NamedTextColor.RED));
+    }
+
+    private void resetSkills(Player p, boolean confirm) {
+        Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
+        if (opt.isEmpty() || skillService == null || economy == null) {
+            p.sendMessage(Component.text("資料載入中，請稍後再試", NamedTextColor.YELLOW));
+            return;
+        }
+        var cfg = skillService.settings();
+        long cost = cfg.resetCostCents(opt.get().skillResets());
+        String price = dev.foila.rpg.economy.Money.format(cost,
+                economy.currencies().get(cfg.resetCurrency()).singular(),
+                economy.currencies().get(cfg.resetCurrency()).plural());
+        if (!confirm) {
+            p.sendMessage(Component.text("重置技能樹會忘掉所有技能、退回技能點並清空技能列，費用 " + price
+                    + "（每次重置都會變貴）。確定請輸入 /foila skills reset confirm", NamedTextColor.YELLOW));
+            return;
+        }
+        if (cost > 0) {
+            dev.foila.rpg.economy.TxResult tx = economy.withdraw(p.getUniqueId(), cfg.resetCurrency(), cost,
+                    "skill-reset", "FoilaRPG");
+            if (!tx.ok()) {
+                p.sendMessage(Component.text(tx.status() == dev.foila.rpg.economy.TxResult.Status.INSUFFICIENT_FUNDS
+                        ? "金額不足，需要 " + price : "扣款失敗：" + tx.status(), NamedTextColor.RED));
+                return;
+            }
+        }
+        int refund = opt.get().resetSkills(profiles.skills());
+        profiles.refreshStats(p);
+        p.sendMessage(Component.text("技能樹已重置，退回 " + refund + " 點技能點（花費 " + price + "）",
+                NamedTextColor.GREEN));
     }
 
     private void unlock(Player p, String[] args) {
@@ -169,6 +321,9 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             case ALREADY_UNLOCKED -> "已經學會了";
             case MISSING_PREREQUISITE -> "尚未學會前置技能";
             case NOT_ENOUGH_POINTS -> "技能點不足";
+            case LEVEL_TOO_LOW -> "等級不夠";
+            case TIER_LOCKED -> "這一層還沒開：同一分支要先投入更多技能點";
+            case ULTIMATE_LIMIT -> "已經學了終極技能（只能選一個，可以重置技能樹再選）";
         };
         p.sendMessage(Component.text(msg, r == SkillTree.UnlockResult.OK ? NamedTextColor.GREEN : NamedTextColor.RED));
     }
@@ -235,10 +390,27 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             return switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "class" -> filter(profiles.classes().all().stream().filter(RpgClass::defaultClass)
                         .map(RpgClass::id).toList(), args[1]);
-                case "unlock" -> filter(profiles.skills().all().stream().map(SkillTree.Skill::id).toList(), args[1]);
+                case "unlock" -> filter(sender instanceof Player p
+                        ? profiles.skills().forLineage(profiles.lineage(p.getUniqueId())).stream().map(SkillTree.Skill::id).toList()
+                        : profiles.skills().all().stream().map(SkillTree.Skill::id).toList(), args[1]);
+                case "advance" -> filter(sender instanceof Player p ? profiles.get(p.getUniqueId())
+                        .map(pp -> profiles.classes().advancementsOf(pp.classId()).stream().map(RpgClass::id).toList())
+                        .orElse(List.of()) : List.of(), args[1]);
+                case "bind" -> filter(List.of("1", "2", "3", "4"), args[1]);
+                case "skills" -> filter(List.of("reset"), args[1]);
                 case "boss" -> filter(List.of("spawn", "status"), args[1]);
                 default -> List.of();
             };
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("bind") && sender instanceof Player p) {
+            List<String> ids = new ArrayList<>(profiles.get(p.getUniqueId()).map(pp -> pp.unlocked().stream()
+                    .filter(id -> profiles.skills().find(id).map(sk -> sk.type().castable()).orElse(false)).toList())
+                    .orElse(List.of()));
+            ids.add("clear");
+            return filter(ids, args[2]);
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("skills") && args[1].equalsIgnoreCase("reset")) {
+            return filter(List.of("confirm"), args[2]);
         }
         return List.of();
     }

@@ -144,6 +144,12 @@ public final class EliteMobsDamageBridge implements Listener {
             return;
         }
         try {
+            java.util.OptionalDouble skill = dev.foila.rpg.skill.SkillDamage.current();
+            if (skill.isPresent()) {
+                // FoilaRPG 技能：傷害已用核心公式算好，照寫不重擲
+                p2eSetDamage.invoke(event, skill.getAsDouble());
+                return;
+            }
             if ((boolean) p2eIsCustomDamage.invoke(event)) {
                 return; // 技能、指令等自訂傷害維持 EliteMobs 給的數字
             }
