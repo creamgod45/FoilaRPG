@@ -27,14 +27,20 @@ import java.util.Set;
 /** /foila 指令。玩家指令免權限；boss 與 bench 需要 foila.admin。 */
 public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
-    private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "unlock", "bind",
-            "mode", "boss", "bench");
+    private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "menu", "unlock",
+            "bind", "mode", "boss", "bench");
 
     private final ProfileService profiles;
     private final BossService boss;
     private final int levelCap;
     private final dev.foila.rpg.skill.SkillService skillService;
     private final dev.foila.rpg.economy.EconomyService economy;
+    private dev.foila.rpg.skill.SkillTreeMenu menu;
+
+    /** 技能樹 GUI（共用編輯器函式庫）。 */
+    public void setMenu(dev.foila.rpg.skill.SkillTreeMenu menu) {
+        this.menu = menu;
+    }
 
     public FoilaCommand(ProfileService profiles, BossService boss, int levelCap) {
         this(profiles, boss, levelCap, null, null);
@@ -69,6 +75,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             });
             case "unlock" -> requirePlayer(sender, p -> unlock(p, args));
             case "advance" -> requirePlayer(sender, p -> advance(p, args));
+            case "menu" -> requirePlayer(sender, p -> {
+                if (menu != null) {
+                    menu.open(p);
+                }
+            });
             case "bind" -> requirePlayer(sender, p -> bind(p, args));
             case "mode" -> requirePlayer(sender, p -> {
                 if (skillService != null) {

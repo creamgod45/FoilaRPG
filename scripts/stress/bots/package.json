@@ -1,0 +1,14 @@
+{
+  "name": "foila-stress-bots",
+  "private": true,
+  "version": "0.1.0",
+  "description": "FoilaRPG 假人壓測：分散探索、主城聚集、世界 Boss 三種情境（mineflayer）",
+  "type": "module",
+  "main": "foila-bots.mjs",
+  "scripts": {
+    "check": "node --check foila-bots.mjs"
+  },
+  "dependencies": {
+    "mineflayer": "^4.27.0"
+  }
+}

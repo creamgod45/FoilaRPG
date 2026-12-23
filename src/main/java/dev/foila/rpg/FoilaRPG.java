@@ -331,6 +331,7 @@ public final class FoilaRPG extends JavaPlugin {
         }
 
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap(), skillService, economy);
+        cmd.setMenu(new dev.foila.rpg.skill.SkillTreeMenu(dev.foila.editor.Editors.install(this), profiles));
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
 

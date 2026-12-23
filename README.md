@@ -11,8 +11,13 @@ FoilaRPG 提供兩邊共用的屬性與戰鬥結算，並依世界分組管理�
 - 六大基礎屬性：力量（STR）、體力（VIT）、敏捷（AGI）、靈巧（DEX）、智力（INT）、幸運（LUK）。每升一級得到屬性點，用 `/foila attr` 分配。
 - 衍生數值由 config 的公式計算：生命、魔力、體力值、攻擊、魔攻、防禦、魔防、爆擊率與爆擊傷害、命中、迴避、傷害加成與減免、遠程加成、仇恨、韌性、冷卻縮減、移動與攻擊速度、攻擊距離、負重、掉寶率。
 - 等級與經驗：等級上限、經驗曲線、各種怪的經驗都在 config。
-- 職業：戰士（STR、VIT）與遊俠（DEX、AGI），各有基礎值與成長值。
-- 技能樹（`skills.yml`）：鐵皮、狂怒、嗜血、鷹眼、輕身、穿甲箭，用技能點解鎖。
+- 職業：戰士（怒氣）、遊俠（能量）、法師與祭司（法力），各有基礎值與成長值；30 級轉成兩個進階職業之一（`/foila advance`）：守護者／狂戰士、狙擊手／陷阱師、元素使／時空術士、聖職者／咒術師。
+- 技能樹（`skills.yml`，88 個技能）：每個職業 3 條分支、4 層，同分支投入點數開下一層；每條分支最後是終極技能，只能學一個。`/foila menu` 是技能樹 GUI。
+- 主動技能：按 F 進技能模式，快捷欄 1～4 施放技能列（`/foila bind`）的技能；蹲下按 F 仍是交換主副手。效果組件：傷害、治療、衝刺、藥水、暫時增益、箭矢、區域（陷阱、法陣）、嘲諷、資源回復、淨化。只在 `skill-system.allowed-groups`（預設 rpg）的世界可用。技能目前不打玩家。
+- 技能樹重置（`/foila skills reset`）：費用隨次數上升。
+- 裝備（`equipment.yml`）：五個稀有度、隨機詞綴、需求等級；強化 +1～+10（+6 起有失敗率，失敗不壞不降級）與修理（`/foilagear`）。
+- 公會（`guild.yml`）：五階級與可調權限、公會資金與流水帳、每日提款上限、公會等級與人數上限（`/foilaguild`，別名 `/fg`）。
+- 共用編輯器函式庫（`dev.foila.editor`，不依賴 RPG 程式）：GUI 選單、分頁、確認視窗、聊天室輸入與欄位驗證。
 - 戰鬥結算：命中與迴避（有迴避上限）、爆擊、傷害加成與減免。爆炸、魔法等傷害只套用玩家的減傷，怪打怪不處理。
 - EliteMobs 整合：玩家與精英怪之間的傷害由 FoilaRPG 結算（[docs/elitemobs-integration.md](docs/elitemobs-integration.md)）。
 - MythicMobs 整合：MythicMobs 算基礎傷害，FoilaRPG 做最後結算（[docs/mythicmobs-integration.md](docs/mythicmobs-integration.md)）。
@@ -61,7 +66,13 @@ FoilaRPG 提供兩邊共用的屬性與戰鬥結算，並依世界分組管理�
 | `/foila status` | 自己的等級、職業、屬性與衍生數值 | `foila.use`（所有人） |
 | `/foila class <職業>` | 選擇職業 | `foila.use` |
 | `/foila attr <STR\|VIT\|AGI\|DEX\|INT\|LUK>` | 分配一點屬性點 | `foila.use` |
-| `/foila skills`、`/foila unlock <技能>` | 查看與解鎖技能 | `foila.use` |
+| `/foila skills`、`/foila unlock <技能>`、`/foila menu` | 查看與解鎖技能（文字或 GUI） | `foila.use` |
+| `/foila bind <1-4> <技能\|clear>`、`/foila mode` | 設定技能列、切換技能模式（也可以按 F） | `foila.use` |
+| `/foila advance [職業]` | 30 級進階轉職 | `foila.use` |
+| `/foila skills reset [confirm]` | 重置技能樹（要付費） | `foila.use` |
+| `/foilagear info\|enhance\|repair\|list` | 裝備資訊、強化、修理（加 `confirm` 才執行） | `foila.use` |
+| `/foilagear give <玩家> <樣板> [稀有度\|random]` | 發裝備 | `foila.admin.gear`（OP） |
+| `/foilaguild`（`/fg`）`create\|info\|list\|invite\|accept\|leave\|kick\|rank\|leader\|perm\|deposit\|withdraw\|upgrade\|disband\|ledger` | 公會 | `foila.use`；強制解散 `foila.admin.guild` |
 | `/foila boss <spawn\|status>` | 召喚與查看測試 Boss | `foila.admin`（OP） |
 | `/foila bench` | 壓測 | `foila.admin`（OP） |
 | `/foilamoney` | 自己每種貨幣的餘額 | `foila.use` |
@@ -135,6 +146,7 @@ economy:
 | v10 | 066ef31（12/22） | 新增 `client.gamemode-switcher`（F3+F4 切換器） |
 | v11 | 8a36b05、f93d7b1（12/22） | 經濟分貨幣（`economy.currencies`）、Vault 優先級預設改為 HIGHEST、`/foilapay` 與 CMI 匯入設定 |
 | v12 | 41cc6a1（12/22） | 世界分組改到 `world-groups`：背包群組與錢包分開、支援萬用字元、可重新載入 |
+| v13 | d6fbdf2（12/23） | 職業資源（`resource`）、法師與祭司、8 個進階職業、`skill-system`（技能模式、資源、重置費用）；skills.yml 同時升到 v2 |
 
 ### 資料庫版本
 
@@ -147,6 +159,7 @@ economy:
 | v5 | c6d7e7f（12/20） | 修補舊分支造成的結構漂移（`revision`、`tx_id`） |
 | v6 | e2cc7a4（12/22） | 分世界背包 `foila_world_inventory` 與提袋 `foila_bag` |
 | v7 | 8a36b05（12/22） | 帳戶與交易紀錄加上 `currency`，帳戶主鍵改為 (uuid, currency)，既有資料歸 rpg |
+| v8 | d6fbdf2（12/23） | 技能列 `skill_loadout` 與重置次數 `skill_resets`；公會 `foila_guild`、`foila_guild_member`、`foila_guild_rank_perm`、`foila_guild_ledger` |
 
 ### 主要提交
 
@@ -158,6 +171,9 @@ economy:
 - 12/21 d1302ff：迴避上限、SQL 逾時等審查修正；GitHub Actions 編譯、測試與預先發行版。
 - 12/22 c964018：EliteMobs 傷害由核心結算。
 - 12/22 d1503f3：MythicMobs 傷害整合。
+- 12/23 d6fbdf2：主動技能、技能資源與 F 鍵技能模式、分支與層級技能樹、法師與祭司、30 級進階（DB v8、config v13、skills v2）。
+- 12/23 9516053：裝備稀有度、詞綴、強化與修理；公會基礎。
+- 12/23：共用編輯器函式庫與技能樹 GUI、假人壓測腳本、DynamicShop 價格與第一張挑戰地圖提案、測試清單（[docs/alpha-test-checklist.md](docs/alpha-test-checklist.md)）。
 - 12/22 e2cc7a4、d66b2fb：分世界背包與提袋；修正 v5→v6 升級在另一份 PostgreSQL 驅動下失敗。
 - 12/22 066ef31：F3+F4 遊戲模式切換器權限。
 - 12/22 8a36b05、c38494b：分世界貨幣、`/foilapay`、`/foilaeco`、CMI 匯入；離線玩家經由 Vault 收付款。
