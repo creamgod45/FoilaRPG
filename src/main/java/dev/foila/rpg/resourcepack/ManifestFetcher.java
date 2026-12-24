@@ -1,16 +1,27 @@
 package dev.foila.rpg.resourcepack;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
-/** 非同步讀版本清單：先主站，失敗改備援。不會在任何伺服器執行緒上等待。 */
+/**
+ * 非同步讀版本清單：先主站，失敗改備援。不會在任何伺服器執行緒上等待。
+ *
+ * <p>連線用插件自己的 SSLContext，明確開啟 TLS 1.3（1.2 備用），不用 JVM 的預設 SSLContext：
+ * 其他插件可能把預設改成只有 TLS 1.2，這樣連只接受 TLS 1.3 的 Cloudflare 網域會握手失敗（protocol_version）。
+ */
 final class ManifestFetcher {
+
+    /** 依序開啟的 TLS 版本。 */
+    static final String[] PROTOCOLS = {"TLSv1.3", "TLSv1.2"};
 
     /**
      * @param manifest 讀到的清單；兩個都失敗時為 null
@@ -20,10 +31,30 @@ final class ManifestFetcher {
     record Result(PackManifest manifest, PackSource.Site from, List<String> errors) {
     }
 
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private final HttpClient http = newClient();
+
+    /** 建立不依賴 JVM 預設 SSLContext 的 HttpClient（信任 JDK 內建的憑證庫）。 */
+    static HttpClient newClient() {
+        SSLContext tls;
+        try {
+            tls = SSLContext.getInstance("TLS");
+            tls.init(null, null, null);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("無法建立 TLS 連線設定", ex);
+        }
+        SSLParameters params = tls.getDefaultSSLParameters();
+        params.setProtocols(PROTOCOLS.clone());
+        return HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .sslContext(tls)
+                .sslParameters(params)
+                .build();
+    }
+
+    HttpClient client() {
+        return http;
+    }
 
     CompletableFuture<Result> fetch(PackSettings s) {
         List<String> errors = new ArrayList<>();
