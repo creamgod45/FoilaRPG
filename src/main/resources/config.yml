@@ -202,7 +202,9 @@ bags:
   # 打開期間，內容變動後多久寫一次玩家存檔與資料庫（tick，20 = 1 秒）；關閉時一定會寫
   save-ticks: 20
   # 提袋種類：name 顯示名稱、material 物品材質、rows 容量列數（每列 9 格，1 到 6）、
-  # groups 可以打開的世界群組（空 = 任何群組）
+  # groups 可以打開的世界群組（空 = 任何群組）、
+  # model 物品模型（材質包裡的 item_model）。small、large 沒寫時用伺服器材質包附的 foila:bag_small、foila:bag_large；
+  # 其他種類沒寫就不設模型；寫 none 關閉。舊的提袋在玩家右鍵打開時換上模型
   types:
     small:
       name: 小背包

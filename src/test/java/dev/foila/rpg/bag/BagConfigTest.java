@@ -63,4 +63,28 @@ class BagConfigTest {
             Assertions.assertTrue(m.contains(part), part + " 沒有被回報：" + m);
         }
     }
+
+    @Test
+    void defaultTypesGetPackModelsOthersNone() throws Exception {
+        BagSettings s = BagConfig.load(bundled());
+        Assertions.assertEquals("foila:bag_small", s.type("small").orElseThrow().model());
+        Assertions.assertEquals("foila:bag_large", s.type("large").orElseThrow().model());
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.types.city-bag.material", "LEATHER");
+        c.set("bags.types.small.material", "LEATHER");
+        c.set("bags.types.small.model", "none");
+        BagSettings t = BagConfig.load(c);
+        Assertions.assertEquals("", t.type("city-bag").orElseThrow().model(), "材質包沒附圖的種類不設模型");
+        Assertions.assertEquals("", t.type("small").orElseThrow().model(), "none = 不設模型");
+    }
+
+    @Test
+    void customModelIsValidated() {
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.types.a.material", "LEATHER");
+        c.set("bags.types.a.model", "Foila:Bag A");
+        Assertions.assertThrows(IllegalArgumentException.class, () -> BagConfig.load(c));
+        c.set("bags.types.a.model", "mypack:bags/a");
+        Assertions.assertEquals("mypack:bags/a", BagConfig.load(c).type("a").orElseThrow().model());
+    }
 }

@@ -57,12 +57,23 @@ public final class BagListener implements Listener {
         }
         if (event.getAction() == Action.RIGHT_CLICK_AIR || event.getAction() == Action.RIGHT_CLICK_BLOCK) {
             event.setCancelled(true);
+            refreshModel(event.getPlayer());
             service.open(wrap(event.getPlayer()));
         } else if (event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR) {
             // 左鍵照常（挖掘、攻擊）
         } else {
             event.setCancelled(true);
         }
+    }
+
+    /** 手上的舊提袋（材質包加入背包圖之前發的）換上設定的模型。在玩家自己的執行緒上呼叫。 */
+    private void refreshModel(Player player) {
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        items.read(hand).flatMap(h -> service.settings().type(h.type())).ifPresent(type -> {
+            if (items.refreshModel(hand, type)) {
+                player.getInventory().setItemInMainHand(hand);
+            }
+        });
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

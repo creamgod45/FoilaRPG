@@ -15,6 +15,14 @@ import java.util.Set;
 /** 讀取並驗證 config.yml 的 {@code bags} 區段。錯誤一次列出後拋出 IllegalArgumentException。 */
 public final class BagConfig {
 
+    /** item_model 的格式（NamespacedKey）。 */
+    static final java.util.regex.Pattern MODEL = java.util.regex.Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+
+    /** 伺服器材質包有附圖的種類（assets/foila/items/bag_small.json、bag_large.json）；其他種類預設不設模型。 */
+    static String defaultModel(String id) {
+        return id.equals("small") || id.equals("large") ? "foila:bag_" + id : "";
+    }
+
     private BagConfig() {
     }
 
@@ -81,7 +89,15 @@ public final class BagConfig {
                         groups.add(gid);
                     }
                 }
-                types.put(id, new BagType(id, name, material, rows, groups));
+                String model = t.getString("model", defaultModel(id)).trim().toLowerCase(Locale.ROOT);
+                if (model.equals("none")) {
+                    model = "";
+                }
+                if (!model.isEmpty() && !MODEL.matcher(model).matches()) {
+                    problems.add(p + ".model 格式要像 foila:bag_small（命名空間:路徑，小寫英數、底線、連字號、點、斜線），"
+                            + "或留空不設定：" + model);
+                }
+                types.put(id, new BagType(id, name, material, rows, groups, model));
             }
         }
         if (enabled && types.isEmpty()) {

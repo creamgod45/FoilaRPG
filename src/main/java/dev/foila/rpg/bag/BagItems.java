@@ -37,6 +37,9 @@ public final class BagItems {
                 Component.text("編號 " + bagId.toString().substring(0, 8), NamedTextColor.DARK_GRAY)
                         .decoration(TextDecoration.ITALIC, false)));
         meta.setMaxStackSize(1);
+        if (!type.model().isEmpty()) {
+            meta.setItemModel(NamespacedKey.fromString(type.model()));
+        }
         PersistentDataContainer pdc = meta.getPersistentDataContainer();
         pdc.set(idKey, PersistentDataType.STRING, bagId.toString());
         pdc.set(typeKey, PersistentDataType.STRING, type.id());
@@ -60,6 +63,26 @@ public final class BagItems {
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * 舊的提袋物品（沒有模型，或模型和設定不同）改成設定的模型。直接修改傳入的物品，只能在持有者的執行緒上呼叫。
+     *
+     * @return 有改動時為 true
+     */
+    public boolean refreshModel(ItemStack item, BagType type) {
+        if (item == null || !item.hasItemMeta()) {
+            return false;
+        }
+        ItemMeta meta = item.getItemMeta();
+        NamespacedKey want = type.model().isEmpty() ? null : NamespacedKey.fromString(type.model());
+        NamespacedKey have = meta.hasItemModel() ? meta.getItemModel() : null;
+        if (java.util.Objects.equals(want, have)) {
+            return false;
+        }
+        meta.setItemModel(want);
+        item.setItemMeta(meta);
+        return true;
     }
 
     public boolean isBag(ItemStack item) {
