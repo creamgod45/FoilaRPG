@@ -1,0 +1,938 @@
+# 技能特效（粒子、音效、方塊柱）。改完用 /foilavfx reload 立即生效，不用重開伺服器。
+# 只用原版粒子與展示實體，玩家不用裝模組（最舊支援 1.21 遊戲端）。
+#
+# 每個技能套一個風格（styles），風格把特效分成幾個階段：
+#   cast       施放瞬間（施法者腳下）
+#   telegraph  範圍提示：範圍技能畫出半徑／扇形；區域技能（陷阱、隕石、聖域）在延遲期間顯示落點
+#   trail      軌跡：單體技能從手到目標的光束（打偏會畫到準心盡頭）、箭的飛行拖尾、衝刺的殘影
+#   hit        命中（目標身體中心）　crit 暴擊時再加　miss 被閃避
+#   ally       治療、增益、淨化落在隊友（含自己）身上　debuff 負面效果、嘲諷落在敵人身上
+#   pulse      區域效果每次觸發　end 區域效果最後一次
+#
+# 每個階段有 sound（「音效id 音量 音高」）與 layers（圖層）。圖層欄位：
+#   shape     burst（一團）ring（圓環）circle（圓內散布）spiral（螺旋）column（柱）line（光束）
+#             arc（扇形）sphere（球面）fall（從高處落下，要 ticks）pillars（從地面升起的方塊柱）
+#   particle  原版粒子 id：flame、dust、dust_color_transition、end_rod、snowflake、electric_spark…
+#   count     每個點噴幾顆（burst 是總數）　points 環／圓／螺旋／球的點數　density 線與柱每格幾點
+#   radius    半徑；不寫或寫 auto＝用技能本身的半徑（scale 是倍率）
+#   y         高度偏移　height 螺旋／柱／落下的高度　spread 隨機散開　speed 粒子速度
+#   color     dust 類的顏色 "#RRGGBB"（一定要加引號）；color-to 漸層結束色（dust_color_transition）　size 大小
+#   block     block、falling_dust 類粒子與 pillars 用的方塊（例如 coarse_dirt、packed_ice）
+#   ticks     動畫長度（刻，20 刻＝1 秒）；grow: true 讓半徑從 0 長大（衝擊波）　turns 螺旋圈數
+# 技能可以整段取代某個階段（直接寫階段名），或用 add 在風格上多加。沒寫的技能依標籤、職業挑風格。
+#
+# 效能（100 人同時在線）：全伺服器每刻有粒子預算（點數 × 看得到的玩家數），超過就略過一般圖層，
+# 命中、暴擊、閃避、治療這些重要圖層可以用到較高的上限。粒子只送給 view-distance 格內的玩家，
+# 而且都在該位置所屬的 Folia 區域執行緒上送。玩家可以用 /foilavfx own 只看自己的技能。
+#
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+settings:
+  enabled: true
+  # low（約 35% 粒子、不產生方塊柱）、medium（約 65%、不產生方塊柱）、high（全部）
+  quality: high
+  # 粒子送給幾格內的玩家（超過 32 會強制遠距離顯示）
+  view-distance: 32
+  budget:
+    # 每刻一般圖層的上限（點數 × 收到的玩家數）
+    per-tick: 2000
+    # 命中、暴擊、閃避、治療、負面效果可以用到的上限
+    per-tick-important: 3000
+  # 單一圖層最多幾個點
+  max-points-per-layer: 96
+  # 終極技能的方塊柱（展示實體，不存檔，幾秒後自動移除）
+  display-entities: true
+  max-display-entities: 160
+
+# 技能沒有設定時：先看標籤，再看職業，都沒有就用這個
+default-style: steel
+tag-styles:
+  fire: fire
+  frost: frost
+  holy: holy
+  arcane: arcane
+  lightning: lightning
+  poison: poison
+  curse: curse
+  trap: trap
+  taunt: guard
+class-styles:
+  warrior: steel
+  guardian: guard
+  berserker: fury
+  ranger: hunt
+  sniper: sniper
+  trapper: trap
+  mage: arcane
+  elementalist: lightning
+  chronomancer: time
+  priest: holy
+  cleric: heal
+  hexer: curse
+
+styles:
+  # ---- 戰士：鋼鐵與塵土
+  steel:
+    cast:
+      sound: ["entity.player.attack.sweep 0.9 1.0"]
+      layers:
+        - {shape: burst, particle: crit, count: 8, y: 1.0, spread: 0.4, speed: 0.2}
+        - {shape: ring, particle: dust, color: "#D8CBB0", size: 1.2, radius: 1.2, points: 18, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#E0C28A", color-to: "#7A5A3A", size: 1.5, points: 40, y: 0.15, ticks: 6, grow: true}
+        - {shape: circle, particle: block, block: coarse_dirt, points: 20, count: 2, y: 0.2}
+    trail:
+      layers:
+        - {shape: line, particle: dust, color: "#F2E6C8", size: 0.9, density: 4}
+        - {shape: line, particle: crit, density: 1}
+    hit:
+      sound: ["entity.player.attack.strong 1.0 1.0"]
+      layers:
+        - {shape: burst, particle: sweep_attack, count: 1, spread: 0}
+        - {shape: burst, particle: crit, count: 10, spread: 0.3, speed: 0.3}
+        - {shape: burst, particle: dust, color: "#8A1C1C", size: 1.3, count: 6, spread: 0.3}
+    crit:
+      sound: ["entity.player.attack.crit 1.0 0.9"]
+      layers:
+        - {shape: burst, particle: enchanted_hit, count: 18, spread: 0.4, speed: 0.5}
+        - {shape: sphere, particle: end_rod, radius: 0.8, points: 14}
+        - {shape: burst, particle: explosion, count: 1, spread: 0}
+    miss:
+      sound: ["entity.player.attack.nodamage 0.8 1.2"]
+      layers:
+        - {shape: burst, particle: smoke, count: 8, spread: 0.2, speed: 0.02}
+        - {shape: burst, particle: cloud, count: 4, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: burst, particle: dust, color: "#6E6E6E", size: 1.2, count: 8, spread: 0.3}
+    ally:
+      sound: ["item.armor.equip_iron 0.8 1.1"]
+      layers:
+        - {shape: spiral, particle: dust, color: "#F0D58C", size: 1.0, radius: 0.8, height: 2.0, points: 20, ticks: 10}
+
+  # ---- 守護：金色盾光
+  guard:
+    cast:
+      sound: ["item.shield.block 1.0 0.8", "block.anvil.land 0.35 1.6"]
+      layers:
+        - {shape: ring, particle: dust, color: "#FFD86B", size: 1.3, radius: 1.1, points: 24, y: 0.1}
+        - {shape: column, particle: end_rod, height: 2.2, density: 3}
+        - {shape: burst, particle: wax_on, count: 12, y: 1.0, spread: 0.5}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#FFB300", color-to: "#8B4513", size: 1.8, points: 56, y: 0.15, ticks: 8, grow: true}
+        - {shape: ring, particle: angry_villager, points: 6, scale: 0.9, y: 1.2}
+    hit:
+      sound: ["entity.player.attack.knockback 1.0 1.0"]
+      layers:
+        - {shape: burst, particle: crit, count: 12, spread: 0.3, speed: 0.3}
+        - {shape: burst, particle: sweep_attack, count: 1}
+    crit:
+      sound: ["entity.player.attack.crit 1.0 0.9"]
+      layers:
+        - {shape: burst, particle: enchanted_hit, count: 16, spread: 0.4, speed: 0.5}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 8, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: burst, particle: angry_villager, count: 2, y: 0.9, spread: 0.2}
+    ally:
+      sound: ["item.armor.equip_netherite 0.8 1.0"]
+      layers:
+        - {shape: spiral, particle: dust, color: "#FFE08A", size: 1.1, radius: 0.9, height: 2.2, points: 24, ticks: 12}
+        - {shape: sphere, particle: wax_on, radius: 1.1, points: 16, y: 1.0}
+
+  # ---- 狂戰：血紅怒火
+  fury:
+    cast:
+      sound: ["entity.ravager.roar 0.5 1.3"]
+      layers:
+        - {shape: burst, particle: dust, color: "#C0392B", size: 1.6, count: 20, y: 1.0, spread: 0.6}
+        - {shape: burst, particle: lava, count: 4, y: 0.5, spread: 0.3}
+        - {shape: ring, particle: dust_color_transition, color: "#FF5A1F", color-to: "#4A0A0A", size: 1.4, radius: 1.5, points: 24, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#E74C3C", size: 1.6, points: 48, y: 0.15, ticks: 6, grow: true}
+        - {shape: ring, particle: sweep_attack, points: 8, scale: 0.7, y: 1.0}
+    hit:
+      sound: ["entity.player.attack.knockback 0.9 1.1"]
+      layers:
+        - {shape: burst, particle: sweep_attack, count: 1}
+        - {shape: burst, particle: dust, color: "#B71C1C", size: 1.4, count: 10, spread: 0.35}
+        - {shape: burst, particle: crimson_spore, count: 8, spread: 0.4}
+    crit:
+      sound: ["entity.player.attack.crit 1.0 0.8"]
+      layers:
+        - {shape: burst, particle: enchanted_hit, count: 20, spread: 0.4, speed: 0.5}
+        - {shape: burst, particle: lava, count: 4, spread: 0.3}
+        - {shape: burst, particle: explosion, count: 1}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 8, spread: 0.2, speed: 0.02}
+    ally:
+      layers:
+        - {shape: spiral, particle: dust_color_transition, color: "#FF3B1F", color-to: "#FFD27A", size: 1.2, radius: 0.9, height: 2.2, points: 24, ticks: 16}
+        - {shape: burst, particle: flame, count: 6, y: 0.3, spread: 0.4, speed: 0.02}
+    pulse:
+      sound: ["entity.player.attack.sweep 0.8 0.8"]
+      layers:
+        - {shape: ring, particle: sweep_attack, points: 10, scale: 0.8, y: 1.0}
+        - {shape: ring, particle: dust, color: "#E8E8E8", size: 1.0, points: 36, y: 0.9}
+        - {shape: circle, particle: crit, points: 12, y: 1.0, speed: 0.3}
+    end:
+      sound: ["entity.generic.explode 0.6 1.4"]
+      layers:
+        - {shape: burst, particle: explosion, count: 2, y: 0.5, spread: 1.0}
+
+  # ---- 大地：碎石、裂地、石柱
+  earth:
+    cast:
+      sound: ["entity.generic.explode 0.7 0.6", "block.rooted_dirt.break 1.0 0.7"]
+      layers:
+        - {shape: burst, particle: block, block: coarse_dirt, count: 30, y: 0.2, spread: 0.8, speed: 0.2}
+        - {shape: burst, particle: campfire_cosy_smoke, count: 4, y: 0.2, spread: 0.6, speed: 0.03}
+    telegraph:
+      layers:
+        - {shape: ring, particle: block, block: stone, points: 48, count: 3, y: 0.2, ticks: 8, grow: true}
+        - {shape: ring, particle: dust_plume, points: 32, y: 0.2, ticks: 8, grow: true}
+        - {shape: ring, particle: dust, color: "#6B4F2E", size: 2.0, points: 40, y: 0.1}
+        - {shape: pillars, block: cobblestone, points: 10, scale: 0.8, size: 0.9, height: 1.6, ticks: 30}
+    trail:
+      layers:
+        - {shape: burst, particle: cloud, count: 3, spread: 0.2, speed: 0.02, ticks: 8}
+        - {shape: burst, particle: block, block: dirt, count: 4, spread: 0.3, ticks: 8}
+    hit:
+      sound: ["block.stone.break 1.0 0.7"]
+      layers:
+        - {shape: burst, particle: block, block: dirt, count: 12, spread: 0.3}
+        - {shape: burst, particle: crit, count: 8, spread: 0.3, speed: 0.3}
+    crit:
+      sound: ["entity.player.attack.crit 1.0 0.8"]
+      layers:
+        - {shape: burst, particle: explosion, count: 1}
+        - {shape: burst, particle: enchanted_hit, count: 16, spread: 0.4, speed: 0.5}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 8, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: burst, particle: falling_dust, block: gravel, count: 10, spread: 0.3}
+
+  # ---- 遊俠：風與落葉
+  wind:
+    cast:
+      sound: ["entity.breeze.wind_burst 0.7 1.4"]
+      layers:
+        - {shape: burst, particle: small_gust, count: 4, y: 0.8, spread: 0.5}
+        - {shape: burst, particle: cloud, count: 8, y: 0.2, spread: 0.4, speed: 0.05}
+        - {shape: ring, particle: dust, color: "#CFEFD9", size: 1.1, radius: 1.0, points: 16, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#E8FFF0", size: 1.3, points: 40, y: 0.15, ticks: 6, grow: true}
+        - {shape: ring, particle: small_gust, points: 8, y: 0.8}
+    trail:
+      layers:
+        - {shape: burst, particle: cloud, count: 2, spread: 0.15, speed: 0.01, ticks: 8}
+        - {shape: burst, particle: block, block: oak_leaves, count: 3, y: 0.8, spread: 0.3, ticks: 8}
+    hit:
+      sound: ["entity.player.attack.sweep 0.8 1.4"]
+      layers:
+        - {shape: burst, particle: sweep_attack, count: 1}
+        - {shape: burst, particle: crit, count: 8, spread: 0.3, speed: 0.3}
+    crit:
+      sound: ["entity.player.attack.crit 1.0 1.1"]
+      layers:
+        - {shape: burst, particle: enchanted_hit, count: 16, spread: 0.4, speed: 0.5}
+        - {shape: burst, particle: gust, count: 1}
+    miss:
+      layers:
+        - {shape: burst, particle: cloud, count: 6, spread: 0.2, speed: 0.02}
+    ally:
+      layers:
+        - {shape: spiral, particle: dust_color_transition, color: "#B8F5C8", color-to: "#3E8E5E", size: 1.0, radius: 0.8, height: 2.0, points: 20, ticks: 10}
+        - {shape: burst, particle: small_gust, count: 2, y: 1.0, spread: 0.3}
+
+  # ---- 神射：弓弦與白色曳光
+  hunt:
+    cast:
+      sound: ["item.crossbow.shoot 0.9 1.2"]
+      layers:
+        - {shape: burst, particle: crit, count: 6, y: 1.4, spread: 0.1, speed: 0.2}
+    trail:
+      layers:
+        - {shape: burst, particle: dust, color: "#FFF4D6", size: 0.9, count: 1, spread: 0}
+        - {shape: burst, particle: crit, count: 1, spread: 0}
+    hit:
+      sound: ["entity.arrow.hit 1.0 1.2"]
+      layers:
+        - {shape: burst, particle: crit, count: 12, spread: 0.2, speed: 0.3}
+        - {shape: burst, particle: dust, color: "#D9C08F", size: 1.2, count: 6, spread: 0.25}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 6, spread: 0.2, speed: 0.02}
+    ally:
+      layers:
+        - {shape: burst, particle: dust, color: "#FFF4D6", size: 1.2, count: 10, y: 1.0, spread: 0.4}
+
+  # ---- 狙擊：高速紅白光
+  sniper:
+    cast:
+      sound: ["item.crossbow.shoot 1.0 0.7", "item.spyglass.use 0.8 1.0"]
+      layers:
+        - {shape: burst, particle: end_rod, count: 8, y: 1.4, spread: 0.1, speed: 0.1}
+    trail:
+      layers:
+        - {shape: burst, particle: end_rod, count: 1, spread: 0}
+        - {shape: burst, particle: dust, color: "#FFFFFF", size: 1.2, count: 1, spread: 0}
+    hit:
+      sound: ["entity.player.attack.crit 1.0 0.8", "item.trident.hit 1.0 1.2"]
+      layers:
+        - {shape: burst, particle: end_rod, count: 20, spread: 0.1, speed: 0.2}
+        - {shape: sphere, particle: dust, color: "#FF2E2E", size: 1.2, radius: 0.6, points: 18}
+        - {shape: burst, particle: crit, count: 16, spread: 0.2, speed: 0.4}
+
+  # ---- 獵人印記：紅色準星
+  mark:
+    cast:
+      sound: ["block.note_block.chime 0.8 1.6"]
+      layers:
+        - {shape: burst, particle: dust, color: "#FF4040", size: 1.0, count: 8, y: 1.4, spread: 0.2}
+    trail:
+      layers:
+        - {shape: line, particle: dust, color: "#FF4040", size: 0.8, density: 2}
+    debuff:
+      sound: ["block.note_block.bit 0.7 1.8"]
+      layers:
+        - {shape: ring, particle: dust, color: "#FF2020", size: 1.0, radius: 0.9, points: 16, ticks: 20}
+        - {shape: burst, particle: dust, color: "#FF2020", size: 1.4, count: 1, y: 1.2}
+    ally:
+      layers:
+        - {shape: burst, particle: dust, color: "#FF5050", size: 1.2, count: 8, y: 1.0, spread: 0.4}
+
+  # ---- 箭雨
+  rain:
+    cast:
+      sound: ["entity.arrow.shoot 1.0 0.7"]
+      layers:
+        - {shape: burst, particle: crit, count: 10, y: 1.6, spread: 0.2, speed: 0.4}
+    telegraph:
+      sound: ["item.crossbow.loading_end 1.0 0.8"]
+      layers:
+        - {shape: ring, particle: dust, color: "#F5E6C4", size: 1.4, points: 40, y: 0.15}
+        - {shape: circle, particle: crit, points: 10, y: 5.0}
+    pulse:
+      sound: ["entity.arrow.shoot 0.6 0.8"]
+      layers:
+        - {shape: circle, particle: falling_dust, block: oak_planks, points: 20, y: 5.0}
+        - {shape: circle, particle: crit, points: 16, y: 0.3, speed: 0.2}
+        - {shape: ring, particle: dust, color: "#F5E6C4", size: 1.2, points: 28, y: 0.1}
+    hit:
+      layers:
+        - {shape: burst, particle: crit, count: 8, spread: 0.2, speed: 0.3}
+
+  # ---- 陷阱：麻繩與機關
+  trap:
+    cast:
+      sound: ["block.tripwire.attach 0.8 1.0", "block.chain.place 0.6 1.2"]
+      layers:
+        - {shape: burst, particle: block, block: oak_planks, count: 8, y: 0.8, spread: 0.3}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#8B6B3D", size: 1.2, points: 32, y: 0.1}
+        - {shape: circle, particle: block, block: cobweb, points: 6, y: 0.2}
+    pulse:
+      layers:
+        - {shape: ring, particle: dust, color: "#A0784A", size: 1.0, points: 24, y: 0.1}
+        - {shape: ring, particle: dust, color: "#5C3D1E", size: 0.7, points: 12, scale: 0.5, y: 0.1}
+    debuff:
+      layers:
+        - {shape: burst, particle: block, block: cobweb, count: 6, y: -0.4, spread: 0.3}
+        - {shape: ring, particle: dust, color: "#8B6B3D", size: 0.9, radius: 0.6, points: 10, y: -0.5}
+    end:
+      sound: ["block.tripwire.detach 0.6 1.0"]
+      layers:
+        - {shape: burst, particle: cloud, count: 6, spread: 0.3, speed: 0.02}
+
+  # ---- 爆裂陷阱
+  explosive:
+    cast:
+      sound: ["block.tripwire.attach 0.8 1.0"]
+      layers:
+        - {shape: burst, particle: smoke, count: 8, y: 0.8, spread: 0.3, speed: 0.02}
+    telegraph:
+      sound: ["entity.tnt.primed 0.8 1.2"]
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#FF8C1A", color-to: "#3A1A00", size: 1.6, points: 40, y: 0.15}
+        - {shape: ring, particle: flame, points: 16, scale: 0.5, y: 0.2}
+        - {shape: circle, particle: smoke, points: 10, y: 0.2}
+    pulse:
+      sound: ["entity.generic.explode 1.2 0.9"]
+      layers:
+        - {shape: burst, particle: explosion, count: 3, y: 0.5, spread: 1.2}
+        - {shape: burst, particle: lava, count: 10, y: 0.5, spread: 1.0}
+        - {shape: burst, particle: large_smoke, count: 20, y: 0.5, spread: 1.5, speed: 0.05}
+        - {shape: ring, particle: flame, points: 40, y: 0.3, speed: 0.05, ticks: 6, grow: true}
+    end:
+      layers:
+        - {shape: pillars, block: magma_block, points: 8, scale: 0.7, size: 0.8, height: 1.2, ticks: 24}
+    hit:
+      layers:
+        - {shape: burst, particle: flame, count: 8, spread: 0.3, speed: 0.05}
+        - {shape: burst, particle: lava, count: 2, spread: 0.3}
+
+  # ---- 毒
+  poison:
+    cast:
+      sound: ["entity.witch.throw 0.8 1.1"]
+      layers:
+        - {shape: burst, particle: dust, color: "#6CC24A", size: 1.2, count: 8, y: 1.4, spread: 0.2}
+    trail:
+      layers:
+        - {shape: line, particle: dust, color: "#7BC043", size: 0.9, density: 3}
+        - {shape: line, particle: item_slime, density: 1}
+    hit:
+      sound: ["entity.slime.squish 0.7 1.4"]
+      layers:
+        - {shape: burst, particle: item_slime, count: 8, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#4CAF50", size: 1.3, count: 8, spread: 0.3}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 6, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: spiral, particle: dust, color: "#3E8E2F", size: 0.9, radius: 0.5, height: 1.0, points: 12, y: -0.6, ticks: 10}
+        - {shape: burst, particle: sneeze, count: 4, spread: 0.3}
+
+  # ---- 火
+  fire:
+    cast:
+      sound: ["item.firecharge.use 0.9 1.0"]
+      layers:
+        - {shape: burst, particle: flame, count: 12, y: 1.2, spread: 0.3, speed: 0.03}
+        - {shape: ring, particle: dust_color_transition, color: "#FFB13B", color-to: "#B3260B", size: 1.3, radius: 1.0, points: 20, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: flame, points: 40, y: 0.2, speed: 0.02, ticks: 6, grow: true}
+        - {shape: circle, particle: flame, points: 50, y: 0.3, speed: 0.04, ticks: 6}
+        - {shape: circle, particle: lava, points: 6, y: 0.3}
+        - {shape: ring, particle: dust, color: "#FF6A00", size: 1.6, points: 30, y: 0.15}
+    trail:
+      sound: ["entity.blaze.shoot 0.8 1.1"]
+      layers:
+        - {shape: line, particle: flame, density: 4, speed: 0.01}
+        - {shape: line, particle: dust_color_transition, color: "#FFD27A", color-to: "#FF4500", size: 1.3, density: 2}
+        - {shape: line, particle: small_flame, density: 2}
+        - {shape: burst, particle: large_smoke, count: 4, spread: 0.2, speed: 0.01}
+    hit:
+      sound: ["entity.generic.burn 0.8 1.1"]
+      layers:
+        - {shape: burst, particle: flame, count: 14, spread: 0.35, speed: 0.06}
+        - {shape: burst, particle: lava, count: 3, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#FF7A1A", size: 1.5, count: 8, spread: 0.3}
+    crit:
+      sound: ["entity.blaze.hurt 0.7 0.8"]
+      layers:
+        - {shape: burst, particle: explosion, count: 1}
+        - {shape: burst, particle: flame, count: 24, spread: 0.3, speed: 0.15}
+        - {shape: sphere, particle: small_flame, radius: 0.9, points: 20}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 10, spread: 0.2, speed: 0.03}
+    debuff:
+      layers:
+        - {shape: burst, particle: flame, count: 6, spread: 0.3, speed: 0.02}
+
+  # ---- 隕石
+  meteor:
+    cast:
+      sound: ["item.firecharge.use 1.2 0.6", "entity.ghast.shoot 1.0 0.6"]
+      layers:
+        - {shape: burst, particle: flame, count: 20, y: 1.2, spread: 0.4, speed: 0.05}
+        - {shape: column, particle: flame, height: 3.0, density: 3, y: 0.5}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#FF3D00", color-to: "#300000", size: 2.0, points: 40, y: 0.15}
+        - {shape: fall, particle: flame, count: 30, height: 18, spread: 0.6, speed: 0.02}
+        - {shape: fall, particle: large_smoke, count: 10, height: 18, spread: 0.8, speed: 0.01}
+        - {shape: fall, particle: lava, count: 3, height: 18, spread: 0.4}
+    pulse:
+      sound: ["entity.generic.explode 1.5 0.7", "entity.lightning_bolt.thunder 0.5 1.5"]
+      layers:
+        - {shape: burst, particle: explosion, count: 4, y: 0.5, spread: 2.0}
+        - {shape: burst, particle: lava, count: 20, y: 0.5, spread: 2.0}
+        - {shape: burst, particle: large_smoke, count: 40, y: 0.8, spread: 2.5, speed: 0.05}
+        - {shape: ring, particle: flame, points: 48, y: 0.3, speed: 0.05, ticks: 8, grow: true}
+        - {shape: burst, particle: campfire_cosy_smoke, count: 8, y: 0.5, spread: 2.0, speed: 0.02}
+    end:
+      layers:
+        - {shape: pillars, block: magma_block, points: 10, scale: 0.8, size: 1.0, height: 1.8, ticks: 40}
+        - {shape: ring, particle: dust, color: "#FF4500", size: 2.0, points: 40, y: 0.2, ticks: 10, grow: true}
+    hit:
+      layers:
+        - {shape: burst, particle: flame, count: 14, spread: 0.35, speed: 0.06}
+        - {shape: burst, particle: lava, count: 3, spread: 0.3}
+    crit:
+      sound: ["entity.blaze.hurt 0.7 0.8"]
+      layers:
+        - {shape: burst, particle: flame, count: 24, spread: 0.3, speed: 0.15}
+
+  # ---- 冰
+  frost:
+    cast:
+      sound: ["block.powder_snow.break 1.0 1.2", "block.amethyst_cluster.break 0.6 1.6"]
+      layers:
+        - {shape: burst, particle: snowflake, count: 12, y: 1.2, spread: 0.3, speed: 0.02}
+        - {shape: ring, particle: dust, color: "#BDEBFF", size: 1.2, radius: 1.0, points: 20, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: snowflake, points: 48, y: 0.2, speed: 0.02, ticks: 6, grow: true}
+        - {shape: ring, particle: dust, color: "#9FE3FF", size: 1.8, points: 40, y: 0.15, ticks: 6, grow: true}
+        - {shape: circle, particle: item_snowball, points: 20, y: 0.3}
+    trail:
+      sound: ["entity.snowball.throw 1.0 0.8"]
+      layers:
+        - {shape: line, particle: snowflake, density: 3, speed: 0.005}
+        - {shape: line, particle: dust_color_transition, color: "#E8FBFF", color-to: "#5BC0EB", size: 1.1, density: 2}
+        - {shape: line, particle: end_rod, density: 0.5}
+    hit:
+      sound: ["block.glass.break 0.7 1.6"]
+      layers:
+        - {shape: burst, particle: snowflake, count: 12, spread: 0.3, speed: 0.05}
+        - {shape: burst, particle: block, block: ice, count: 8, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#CFF4FF", size: 1.4, count: 8, spread: 0.3}
+    crit:
+      sound: ["entity.player.hurt_freeze 0.8 1.0"]
+      layers:
+        - {shape: burst, particle: end_rod, count: 12, spread: 0.2, speed: 0.15}
+        - {shape: sphere, particle: snowflake, radius: 0.9, points: 18}
+    miss:
+      layers:
+        - {shape: burst, particle: snowflake, count: 6, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: spiral, particle: dust, color: "#8FD8FF", size: 0.9, radius: 0.55, height: 1.2, points: 14, y: -0.6, ticks: 8}
+        - {shape: burst, particle: item_snowball, count: 4, spread: 0.3}
+    ally:
+      sound: ["block.glass.place 1.0 1.4", "block.amethyst_block.chime 1.0 1.2"]
+      layers:
+        - {shape: sphere, particle: dust, color: "#CFF4FF", size: 1.2, radius: 1.2, points: 30, y: 1.0, ticks: 10}
+        - {shape: sphere, particle: snowflake, radius: 1.2, points: 16, y: 1.0}
+
+  # ---- 暴風雪
+  blizzard:
+    cast:
+      sound: ["block.powder_snow.break 1.0 0.8"]
+      layers:
+        - {shape: burst, particle: snowflake, count: 16, y: 1.2, spread: 0.4, speed: 0.03}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#DFF6FF", size: 1.6, points: 44, y: 0.15}
+        - {shape: circle, particle: snowflake, points: 12, y: 3.5}
+    pulse:
+      sound: ["block.powder_snow.step 0.6 0.8"]
+      layers:
+        - {shape: circle, particle: snowflake, points: 30, count: 2, y: 4.0, spread: 0.2, speed: 0.02}
+        - {shape: circle, particle: item_snowball, points: 16, y: 3.0}
+        - {shape: circle, particle: white_ash, points: 20, y: 2.5}
+        - {shape: ring, particle: dust, color: "#BDEBFF", size: 1.4, points: 32, y: 0.1}
+        - {shape: ring, particle: cloud, points: 12, y: 4.5}
+    end:
+      sound: ["block.glass.break 0.8 0.6"]
+      layers:
+        - {shape: ring, particle: snowflake, points: 48, y: 0.3, speed: 0.03, ticks: 8, grow: true}
+    hit:
+      layers:
+        - {shape: burst, particle: snowflake, count: 8, spread: 0.3, speed: 0.03}
+    debuff:
+      layers:
+        - {shape: burst, particle: item_snowball, count: 4, spread: 0.3}
+
+  # ---- 秘法：紫色符文
+  arcane:
+    cast:
+      sound: ["entity.illusioner.cast_spell 0.9 1.2"]
+      layers:
+        - {shape: burst, particle: enchant, count: 30, y: 1.2, spread: 0.6, speed: 0.8}
+        - {shape: ring, particle: dust, color: "#9B59FF", size: 1.2, radius: 1.1, points: 24, y: 0.1}
+        - {shape: ring, particle: witch, points: 12, radius: 1.1, y: 0.2}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#E0B3FF", color-to: "#5B2DB3", size: 1.6, points: 44, y: 0.15, ticks: 8, grow: true}
+        - {shape: ring, particle: end_rod, points: 12, y: 0.3}
+    trail:
+      sound: ["block.amethyst_block.chime 1.0 1.4"]
+      layers:
+        - {shape: line, particle: dust_color_transition, color: "#E0B3FF", color-to: "#5B2DB3", size: 1.1, density: 3}
+        - {shape: line, particle: end_rod, density: 0.7}
+        - {shape: burst, particle: witch, count: 6, spread: 0.1}
+        - {shape: burst, particle: reverse_portal, count: 10, spread: 0.3, ticks: 6}
+        - {shape: burst, particle: dust, color: "#9B59FF", size: 1.2, count: 4, spread: 0.3, ticks: 6}
+    hit:
+      sound: ["entity.illusioner.mirror_move 0.6 1.5"]
+      layers:
+        - {shape: burst, particle: witch, count: 12, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#B37CFF", size: 1.4, count: 10, spread: 0.3}
+        - {shape: burst, particle: end_rod, count: 6, spread: 0.2, speed: 0.1}
+    crit:
+      sound: ["block.amethyst_block.resonate 1.0 1.2"]
+      layers:
+        - {shape: sphere, particle: dust, color: "#E8CCFF", size: 1.0, radius: 1.0, points: 24}
+        - {shape: burst, particle: reverse_portal, count: 30, spread: 0.3, speed: 0.1}
+    miss:
+      layers:
+        - {shape: burst, particle: witch, count: 6, spread: 0.2}
+    debuff:
+      layers:
+        - {shape: burst, particle: witch, count: 8, spread: 0.3}
+    ally:
+      sound: ["block.beacon.power_select 0.8 1.6"]
+      layers:
+        - {shape: sphere, particle: dust, color: "#A57BFF", size: 1.0, radius: 1.1, points: 30, y: 1.0, ticks: 12}
+        - {shape: ring, particle: enchant, points: 20, radius: 0.8, y: 2.2, speed: 0.5}
+
+  # ---- 閃電
+  lightning:
+    cast:
+      sound: ["entity.lightning_bolt.impact 0.8 1.6"]
+      layers:
+        - {shape: burst, particle: electric_spark, count: 20, y: 1.2, spread: 0.5, speed: 0.3}
+        - {shape: column, particle: end_rod, height: 3.0, density: 3, y: 0.2}
+    telegraph:
+      layers:
+        - {shape: ring, particle: electric_spark, points: 48, y: 0.2, speed: 0.05, ticks: 4, grow: true}
+        - {shape: ring, particle: dust, color: "#BFE8FF", size: 1.4, points: 40, y: 0.15}
+    trail:
+      layers:
+        - {shape: line, particle: electric_spark, density: 3}
+        - {shape: line, particle: dust, color: "#E6F7FF", size: 1.0, density: 2}
+    hit:
+      sound: ["entity.lightning_bolt.thunder 0.3 1.8"]
+      layers:
+        - {shape: column, particle: end_rod, height: 6.0, density: 3, y: -1.0}
+        - {shape: column, particle: electric_spark, height: 6.0, density: 3, y: -1.0, spread: 0.1}
+        - {shape: burst, particle: electric_spark, count: 16, spread: 0.3, speed: 0.4}
+    crit:
+      layers:
+        - {shape: burst, particle: end_rod, count: 16, spread: 0.2, speed: 0.25}
+        - {shape: sphere, particle: dust, color: "#E6F7FF", size: 1.0, radius: 0.8, points: 16}
+    miss:
+      layers:
+        - {shape: burst, particle: electric_spark, count: 6, spread: 0.2}
+
+  # ---- 時間：青綠與逆流
+  time:
+    cast:
+      sound: ["block.beacon.activate 0.8 1.6"]
+      layers:
+        - {shape: burst, particle: reverse_portal, count: 30, y: 1.0, spread: 0.6, speed: 0.3}
+        - {shape: ring, particle: dust, color: "#5FF2D6", size: 1.2, radius: 1.2, points: 24, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#7FFFE6", color-to: "#1F6F8B", size: 1.6, points: 48, y: 0.15, ticks: 10}
+        - {shape: ring, particle: end_rod, points: 12, scale: 0.9, y: 0.3}
+    hit:
+      layers:
+        - {shape: burst, particle: reverse_portal, count: 12, spread: 0.3}
+    debuff:
+      sound: ["block.respawn_anchor.deplete 0.5 1.6"]
+      layers:
+        - {shape: sphere, particle: dust, color: "#66FFE0", size: 0.9, radius: 0.7, points: 16, ticks: 10}
+        - {shape: burst, particle: reverse_portal, count: 8, spread: 0.3}
+    ally:
+      layers:
+        - {shape: spiral, particle: end_rod, radius: 0.8, height: 2.2, points: 18, turns: 3, ticks: 10}
+        - {shape: spiral, particle: dust, color: "#7FFFE6", size: 1.0, radius: 0.9, height: 2.2, points: 20, ticks: 10}
+
+  # ---- 神聖：金光與鐘聲
+  holy:
+    cast:
+      sound: ["block.beacon.power_select 0.9 1.4"]
+      layers:
+        - {shape: burst, particle: end_rod, count: 14, y: 1.2, spread: 0.4, speed: 0.05}
+        - {shape: ring, particle: dust, color: "#FFE58A", size: 1.3, radius: 1.2, points: 28, y: 0.1}
+        - {shape: column, particle: wax_off, height: 2.5, density: 2, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#FFF6C2", color-to: "#E0A800", size: 1.6, points: 48, y: 0.15, ticks: 8, grow: true}
+        - {shape: ring, particle: end_rod, points: 12, y: 0.3}
+        - {shape: circle, particle: wax_off, points: 20, y: 0.3}
+    trail:
+      layers:
+        - {shape: line, particle: end_rod, density: 2}
+        - {shape: line, particle: dust, color: "#FFF3B0", size: 1.2, density: 3}
+    hit:
+      sound: ["block.bell.use 0.6 1.6"]
+      layers:
+        - {shape: column, particle: end_rod, height: 5.0, density: 3, y: -1.0}
+        - {shape: burst, particle: wax_off, count: 12, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#FFE58A", size: 1.5, count: 10, spread: 0.3}
+    crit:
+      sound: ["block.bell.resonate 0.6 1.2"]
+      layers:
+        - {shape: burst, particle: totem_of_undying, count: 20, spread: 0.3, speed: 0.3}
+        - {shape: sphere, particle: end_rod, radius: 1.0, points: 20}
+    miss:
+      layers:
+        - {shape: burst, particle: wax_off, count: 6, spread: 0.2}
+    debuff:
+      layers:
+        - {shape: burst, particle: wax_off, count: 8, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#FFC23A", size: 1.2, count: 6, spread: 0.3}
+    ally:
+      sound: ["block.amethyst_block.chime 0.8 1.5"]
+      layers:
+        - {shape: spiral, particle: dust, color: "#FFE58A", size: 1.1, radius: 0.9, height: 2.3, points: 24, ticks: 14}
+        - {shape: burst, particle: end_rod, count: 6, y: 2.3, spread: 0.3}
+
+  # ---- 審判：天降光柱
+  judgement:
+    cast:
+      sound: ["block.beacon.power_select 1.0 1.2"]
+      layers:
+        - {shape: column, particle: end_rod, height: 4.0, density: 2, y: 0.1}
+    telegraph:
+      sound: ["block.beacon.activate 1.0 1.8"]
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#FFFFFF", color-to: "#FFD700", size: 2.0, points: 48, y: 0.15}
+        - {shape: ring, particle: end_rod, points: 16, y: 0.3}
+        - {shape: fall, particle: end_rod, count: 20, height: 20, spread: 0.4}
+    pulse:
+      sound: ["entity.lightning_bolt.impact 1.0 1.4", "block.bell.use 1.2 0.7"]
+      layers:
+        - {shape: column, particle: end_rod, height: 12.0, density: 2, count: 2, spread: 0.2}
+        - {shape: ring, particle: end_rod, points: 48, y: 0.3, speed: 0.05, ticks: 8, grow: true}
+        - {shape: burst, particle: totem_of_undying, count: 60, y: 1.0, spread: 1.5, speed: 0.4}
+    end:
+      layers:
+        - {shape: pillars, block: sea_lantern, points: 8, scale: 0.7, size: 0.5, height: 2.5, ticks: 30}
+    hit:
+      layers:
+        - {shape: burst, particle: wax_off, count: 12, spread: 0.3}
+        - {shape: burst, particle: end_rod, count: 8, spread: 0.2, speed: 0.1}
+
+  # ---- 治療：綠光與愛心
+  heal:
+    cast:
+      sound: ["block.amethyst_block.chime 1.0 1.6"]
+      layers:
+        - {shape: burst, particle: happy_villager, count: 10, y: 1.0, spread: 0.5}
+        - {shape: ring, particle: dust, color: "#8CFFB0", size: 1.2, radius: 1.1, points: 24, y: 0.1}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust_color_transition, color: "#C8FFD8", color-to: "#2E9E5B", size: 1.5, points: 48, y: 0.15, ticks: 8, grow: true}
+        - {shape: circle, particle: composter, points: 14, y: 0.3}
+    ally:
+      sound: ["entity.experience_orb.pickup 0.5 1.4"]
+      layers:
+        - {shape: burst, particle: heart, count: 3, y: 2.1, spread: 0.3}
+        - {shape: spiral, particle: dust, color: "#7CFFA0", size: 1.0, radius: 0.8, height: 2.0, points: 20, ticks: 12}
+        - {shape: burst, particle: happy_villager, count: 6, y: 1.0, spread: 0.4}
+
+  # ---- 聖域：草木與光點
+  sanctuary:
+    cast:
+      sound: ["block.beacon.activate 0.8 1.4"]
+      layers:
+        - {shape: burst, particle: happy_villager, count: 12, y: 1.0, spread: 0.6}
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#E8FFF0", size: 1.6, points: 48, y: 0.15, ticks: 10, grow: true}
+        - {shape: pillars, block: flowering_azalea_leaves, points: 8, scale: 0.9, size: 0.5, height: 0.8, ticks: 160}
+    pulse:
+      layers:
+        - {shape: ring, particle: dust, color: "#A8FFC4", size: 1.4, points: 40, y: 0.1}
+        - {shape: circle, particle: happy_villager, points: 8, y: 0.5}
+        - {shape: circle, particle: end_rod, points: 6, y: 0.3, speed: 0.03}
+    end:
+      sound: ["block.beacon.deactivate 0.6 1.4"]
+      layers:
+        - {shape: ring, particle: happy_villager, points: 24, y: 0.3, ticks: 8, grow: true}
+
+  # ---- 咒術：紫黑靈魂
+  curse:
+    cast:
+      sound: ["entity.elder_guardian.curse 0.25 1.6"]
+      layers:
+        - {shape: burst, particle: soul, count: 10, y: 1.2, spread: 0.4, speed: 0.02}
+        - {shape: ring, particle: dust, color: "#5B2A6E", size: 1.3, radius: 1.0, points: 20, y: 0.1}
+    trail:
+      layers:
+        - {shape: line, particle: dust_color_transition, color: "#9B4DCA", color-to: "#1A0A24", size: 1.1, density: 3}
+        - {shape: line, particle: soul, density: 0.6, speed: 0.01}
+        - {shape: line, particle: smoke, density: 1}
+    hit:
+      sound: ["entity.wither.shoot 0.4 1.6"]
+      layers:
+        - {shape: burst, particle: sculk_soul, count: 10, spread: 0.3, speed: 0.03}
+        - {shape: burst, particle: dust, color: "#3D1452", size: 1.6, count: 10, spread: 0.35}
+        - {shape: burst, particle: witch, count: 8, spread: 0.3}
+    crit:
+      sound: ["particle.soul_escape 1.0 1.0"]
+      layers:
+        - {shape: burst, particle: soul_fire_flame, count: 16, spread: 0.3, speed: 0.1}
+        - {shape: sphere, particle: dust, color: "#8E44AD", size: 1.0, radius: 0.9, points: 18}
+    miss:
+      layers:
+        - {shape: burst, particle: smoke, count: 8, spread: 0.2, speed: 0.02}
+    debuff:
+      layers:
+        - {shape: spiral, particle: dust, color: "#6A2C8A", size: 0.9, radius: 0.55, height: 1.3, points: 16, y: -0.6, turns: 3, ticks: 14}
+        - {shape: burst, particle: soul, count: 3, spread: 0.3}
+
+# 每個技能的風格與加料（沒寫的技能依標籤與職業挑風格）
+skills:
+  # ---- 戰士
+  shield_wall: guard
+  taunt_roar:
+    style: guard
+    add:
+      cast:
+        sound: ["entity.ravager.roar 0.5 1.4"]
+        layers:
+          - {shape: burst, particle: angry_villager, count: 4, y: 2.0, spread: 0.4}
+  aegis:
+    style: guard
+    add:
+      telegraph:
+        sound: ["block.beacon.activate 1.0 1.2"]
+        layers:
+          - {shape: pillars, block: gold_block, points: 8, size: 0.45, height: 2.0, ticks: 36}
+  whirlwind:
+    style: fury
+    telegraph:
+      sound: ["entity.player.attack.sweep 1.0 0.8"]
+      layers:
+        - {shape: ring, particle: sweep_attack, points: 8, scale: 0.75, y: 1.0, ticks: 8}
+        - {shape: ring, particle: dust, color: "#F0F0F0", size: 1.0, points: 40, y: 0.9, ticks: 8, grow: true}
+        - {shape: ring, particle: dust, color: "#E74C3C", size: 1.4, points: 40, y: 0.15}
+  frenzy: fury
+  bladestorm: fury
+  heavy_strike:
+    style: steel
+    add:
+      hit:
+        layers:
+          - {shape: burst, particle: block, block: stone, count: 10, spread: 0.3}
+  charge:
+    style: earth
+    telegraph:
+      layers:
+        - {shape: ring, particle: dust, color: "#C9A26B", size: 1.5, points: 24, y: 0.15}
+        - {shape: circle, particle: block, block: coarse_dirt, points: 16, count: 2, y: 0.2}
+  sunder:
+    style: steel
+    debuff:
+      sound: ["item.shield.break 0.6 1.2"]
+      layers:
+        - {shape: burst, particle: block, block: iron_block, count: 12, spread: 0.3}
+        - {shape: burst, particle: dust, color: "#6E6E6E", size: 1.2, count: 8, spread: 0.3}
+  earthshatter: earth
+  # ---- 守護者、狂戰士
+  retaliation: guard
+  reckless_strike:
+    style: fury
+    add:
+      hit:
+        layers:
+          - {shape: burst, particle: lava, count: 3, spread: 0.3}
+  # ---- 遊俠
+  power_shot:
+    style: hunt
+    add:
+      cast:
+        layers:
+          - {shape: burst, particle: cloud, count: 6, y: 1.4, spread: 0.2, speed: 0.05}
+  volley: hunt
+  arrow_rain: rain
+  snare_trap: trap
+  venom_shot: poison
+  hunters_mark: mark
+  explosive_trap: explosive
+  roll: wind
+  wind_walk: wind
+  phantom_strikes:
+    style: wind
+    add:
+      cast:
+        sound: ["entity.illusioner.mirror_move 0.7 1.4"]
+      telegraph:
+        layers:
+          - {shape: ring, particle: sweep_attack, points: 10, y: 1.0}
+  # ---- 狙擊手、陷阱師
+  headshot: sniper
+  bear_trap:
+    style: trap
+    add:
+      cast:
+        sound: ["block.iron_trapdoor.close 1.0 0.7"]
+  # ---- 法師
+  fireball:
+    style: fire
+    add:
+      hit:
+        layers:
+          - {shape: burst, particle: explosion, count: 1}
+  flame_wave: fire
+  meteor: meteor
+  frost_bolt: frost
+  frost_nova:
+    style: frost
+    add:
+      telegraph:
+        layers:
+          - {shape: pillars, block: packed_ice, points: 8, scale: 0.9, size: 0.7, height: 1.3, ticks: 36}
+  ice_barrier: frost
+  blizzard: blizzard
+  blink:
+    style: arcane
+    add:
+      cast:
+        sound: ["entity.enderman.teleport 0.8 1.2"]
+  arcane_missiles: arcane
+  mana_shield: arcane
+  time_warp: time
+  # ---- 元素使、時空法師
+  chain_lightning: lightning
+  stasis: time
+  # ---- 祭司
+  heal: heal
+  renew: heal
+  purify:
+    style: heal
+    add:
+      ally:
+        layers:
+          - {shape: burst, particle: end_rod, count: 8, y: 1.0, spread: 0.4, speed: 0.03}
+  sanctuary: sanctuary
+  blessing: holy
+  holy_shield:
+    style: holy
+    add:
+      ally:
+        layers:
+          - {shape: sphere, particle: wax_off, radius: 1.1, points: 16, y: 1.0}
+  divine_intervention:
+    style: holy
+    add:
+      cast:
+        sound: ["item.totem.use 0.5 1.2"]
+      telegraph:
+        layers:
+          - {shape: pillars, block: sea_lantern, points: 8, size: 0.4, height: 2.5, ticks: 36}
+      ally:
+        layers:
+          - {shape: burst, particle: totem_of_undying, count: 30, y: 1.0, spread: 0.4, speed: 0.4}
+  smite: holy
+  holy_fire:
+    style: holy
+    add:
+      hit:
+        layers:
+          - {shape: burst, particle: flame, count: 8, spread: 0.3, speed: 0.04}
+  judgement: judgement
+  # ---- 牧師、咒術師
+  mass_heal: heal
+  hex: curse

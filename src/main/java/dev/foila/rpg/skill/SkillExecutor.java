@@ -9,10 +9,10 @@ import dev.foila.rpg.core.SkillMath;
 import dev.foila.rpg.core.SkillTree;
 import dev.foila.rpg.core.StatCalculator;
 import dev.foila.rpg.service.ProfileService;
+import dev.foila.rpg.vfx.VfxService;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.World;
@@ -64,12 +64,23 @@ public final class SkillExecutor {
     private final ProfileService profiles;
     private final SkillService skills;
     private final Logger log;
+    private volatile VfxService vfx;
 
     public SkillExecutor(Plugin plugin, ProfileService profiles, SkillService skills, Logger log) {
         this.plugin = plugin;
         this.profiles = profiles;
         this.skills = skills;
         this.log = log;
+    }
+
+    /** 技能特效（vfx.yml）；沒設定時只播放一個簡單的揮擊音效。 */
+    public void setVfx(VfxService vfx) {
+        this.vfx = vfx;
+    }
+
+    private boolean fx() {
+        VfxService v = vfx;
+        return v != null && v.enabled();
     }
 
     /** 啟動時檢查所有技能用到的藥水效果名稱都存在，回傳問題清單。 */
@@ -101,26 +112,59 @@ public final class SkillExecutor {
 
     /** 在施法者的實體執行緒上呼叫。 */
     public void execute(Player caster, SkillTree.Skill skill, StatCalculator.Result stats) {
+        boolean fx = fx();
+        if (fx) {
+            vfx.cast(caster, skill);
+        } else {
+            caster.getWorld().playSound(caster.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.8f, 1.2f);
+        }
+        boolean[] beamed = {false};
         for (SkillEffect e : skill.active().effects()) {
             try {
-                apply(caster, skill, e, stats);
+                apply(caster, skill, e, stats, beamed);
             } catch (RuntimeException ex) {
                 log.warning("技能 " + skill.id() + " 的效果 " + e.getClass().getSimpleName() + " 執行失敗：" + ex);
             }
         }
-        caster.getWorld().playSound(caster.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.8f, 1.2f);
     }
 
-    private void apply(Player caster, SkillTree.Skill skill, SkillEffect e, StatCalculator.Result stats) {
+    /** 單體技能的光束：打到目標就畫到目標身上，沒打到就畫到準心方塊或射程盡頭（看得出自己打偏）。一次施放只畫一次。 */
+    private void beam(Player caster, SkillTree.Skill skill, SkillEffect.Target target, double range,
+                      List<LivingEntity> hits, boolean[] beamed) {
+        if (target != SkillEffect.Target.SINGLE || beamed[0] || !fx()) {
+            return;
+        }
+        beamed[0] = true;
+        Location end;
+        if (!hits.isEmpty()) {
+            LivingEntity t = hits.get(0);
+            end = t.getLocation().add(0, t.getHeight() * 0.55, 0);
+        } else {
+            Location eye = caster.getEyeLocation();
+            Vector dir = eye.getDirection().normalize();
+            RayTraceResult r = caster.getWorld().rayTraceBlocks(eye, dir, range);
+            end = r != null ? r.getHitPosition().toLocation(caster.getWorld()) : eye.clone().add(dir.multiply(range));
+        }
+        vfx.beam(caster, skill, end);
+    }
+
+    private void apply(Player caster, SkillTree.Skill skill, SkillEffect e, StatCalculator.Result stats,
+                       boolean[] beamed) {
         switch (e) {
             case SkillEffect.Damage d -> {
-                for (LivingEntity t : enemies(caster, d.target(), d.radius(), d.range())) {
+                List<LivingEntity> targets = enemies(caster, d.target(), d.radius(), d.range());
+                beam(caster, skill, d.target(), d.range(), targets, beamed);
+                for (LivingEntity t : targets) {
                     hit(caster, skill, t, d, stats);
                 }
             }
             case SkillEffect.Heal h -> {
                 for (Player ally : allies(caster, h.target(), h.radius())) {
-                    runOn(ally, () -> heal(ally, h, stats));
+                    runOn(ally, () -> {
+                        if (heal(ally, h, stats) && fx()) {
+                            vfx.ally(skill, caster.getUniqueId(), ally);
+                        }
+                    });
                 }
             }
             case SkillEffect.Dash d -> {
@@ -131,7 +175,9 @@ public final class SkillExecutor {
                     dir.normalize();
                 }
                 caster.setVelocity(dir.multiply(d.power()).setY(d.up()));
-                caster.getWorld().spawnParticle(Particle.CLOUD, caster.getLocation(), 12, 0.3, 0.1, 0.3, 0.02);
+                if (fx()) {
+                    vfx.dash(skill, caster);
+                }
             }
             case SkillEffect.Potion p -> {
                 PotionEffectType type = potionType(p.effect());
@@ -141,13 +187,23 @@ public final class SkillExecutor {
                 PotionEffect effect = new PotionEffect(type, p.seconds() * 20, p.amplifier());
                 if (p.target() == SkillEffect.Target.SELF || p.target() == SkillEffect.Target.ALLIES) {
                     for (LivingEntity t : allies(caster, p.target(), p.radius())) {
-                        runOn(t, () -> t.addPotionEffect(effect));
+                        runOn(t, () -> {
+                            t.addPotionEffect(effect);
+                            if (fx()) {
+                                vfx.ally(skill, caster.getUniqueId(), t);
+                            }
+                        });
                     }
                 } else {
-                    for (LivingEntity t : enemies(caster, p.target(), p.radius(), p.range())) {
+                    List<LivingEntity> targets = enemies(caster, p.target(), p.radius(), p.range());
+                    beam(caster, skill, p.target(), p.range(), targets, beamed);
+                    for (LivingEntity t : targets) {
                         runOn(t, () -> {
                             if (!Double.isNaN(fireHit(caster, skill, t, FoilaSkillHitEvent.Effect.DEBUFF, false, 0, p.effect()))) {
                                 t.addPotionEffect(effect);
+                                if (fx()) {
+                                    vfx.debuff(skill, caster.getUniqueId(), t);
+                                }
                             }
                         });
                     }
@@ -156,9 +212,12 @@ public final class SkillExecutor {
             case SkillEffect.Buff b -> {
                 for (Player ally : allies(caster, b.target(), b.radius())) {
                     skills.addBuff(ally, skill.id(), b.modifier(), b.seconds());
+                    if (fx()) {
+                        runOn(ally, () -> vfx.ally(skill, caster.getUniqueId(), ally));
+                    }
                 }
             }
-            case SkillEffect.Projectile p -> shoot(caster, p);
+            case SkillEffect.Projectile p -> shoot(caster, skill, p);
             case SkillEffect.Zone z -> zone(caster, skill, z, stats);
             case SkillEffect.Taunt t -> {
                 for (LivingEntity mob : enemies(caster, SkillEffect.Target.AREA, t.radius(), t.radius())) {
@@ -166,16 +225,23 @@ public final class SkillExecutor {
                         runOn(m, () -> {
                             if (!Double.isNaN(fireHit(caster, skill, m, FoilaSkillHitEvent.Effect.TAUNT, false, 0, null))) {
                                 m.setTarget(caster);
+                                if (fx()) {
+                                    vfx.debuff(skill, caster.getUniqueId(), m);
+                                }
                             }
                         });
                     }
                 }
-                caster.getWorld().spawnParticle(Particle.ANGRY_VILLAGER, caster.getEyeLocation(), 6, 0.5, 0.3, 0.5);
             }
             case SkillEffect.Restore r -> skills.restore(caster, r.amount());
             case SkillEffect.Cleanse c -> {
                 for (Player ally : allies(caster, c.target(), c.radius())) {
-                    runOn(ally, () -> cleanse(ally));
+                    runOn(ally, () -> {
+                        cleanse(ally);
+                        if (fx()) {
+                            vfx.ally(skill, caster.getUniqueId(), ally);
+                        }
+                    });
                 }
             }
         }
@@ -200,7 +266,9 @@ public final class SkillExecutor {
         Combat.Outcome o = Combat.resolve(attacker, defender, formulas.combat(), base, false,
                 rnd.nextDouble(), rnd.nextDouble());
         if (!o.hit()) {
-            target.getWorld().spawnParticle(Particle.SMOKE, target.getEyeLocation(), 4, 0.2, 0.2, 0.2, 0.01);
+            if (fx()) {
+                runOn(target, () -> vfx.miss(skill, caster.getUniqueId(), target));
+            }
             return;
         }
         double dmg = o.damage();
@@ -216,12 +284,13 @@ public final class SkillExecutor {
             }
             SkillDamage.deal(target, caster, finalDamage, d.magic());
             skills.onSkillHit(caster);
-            target.getWorld().spawnParticle(o.crit() ? Particle.CRIT : Particle.SWEEP_ATTACK,
-                    target.getLocation().add(0, target.getHeight() / 2, 0), o.crit() ? 10 : 1, 0.2, 0.2, 0.2, 0.05);
+            if (fx()) {
+                vfx.hit(skill, caster.getUniqueId(), target, o.crit());
+            }
         });
     }
 
-    private static void heal(Player ally, SkillEffect.Heal h, StatCalculator.Result casterStats) {
+    private static boolean heal(Player ally, SkillEffect.Heal h, StatCalculator.Result casterStats) {
         AttributeInstance max = ally.getAttribute(Attribute.MAX_HEALTH);
         double maxHp = max == null ? 20 : max.getValue();
         double scale = switch (h.scale()) {
@@ -232,10 +301,10 @@ public final class SkillExecutor {
         };
         double amount = scale * h.multiplier() + h.flat();
         if (amount <= 0 || ally.isDead()) {
-            return;
+            return false;
         }
         ally.setHealth(Math.min(maxHp, ally.getHealth() + amount));
-        ally.getWorld().spawnParticle(Particle.HEART, ally.getEyeLocation().add(0, 0.5, 0), 3, 0.3, 0.2, 0.3);
+        return true;
     }
 
     private static void cleanse(Player ally) {
@@ -244,10 +313,9 @@ public final class SkillExecutor {
                 ally.removePotionEffect(pe.getType());
             }
         }
-        ally.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, ally.getEyeLocation(), 8, 0.4, 0.4, 0.4);
     }
 
-    private void shoot(Player caster, SkillEffect.Projectile p) {
+    private void shoot(Player caster, SkillTree.Skill skill, SkillEffect.Projectile p) {
         Vector forward = caster.getEyeLocation().getDirection().normalize();
         for (int i = 0; i < p.count(); i++) {
             double angle = p.count() == 1 ? 0 : -p.spread() / 2 + p.spread() * i / (p.count() - 1);
@@ -256,6 +324,9 @@ public final class SkillExecutor {
             arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
             arrow.setDamage(arrow.getDamage() * p.multiplier());
             arrow.setCritical(true);
+            if (fx()) {
+                vfx.arrow(skill, caster.getUniqueId(), arrow);
+            }
         }
     }
 
@@ -276,6 +347,9 @@ public final class SkillExecutor {
         long periodTicks = Math.max(1, Math.round(z.interval() * 20));
         int pulses = z.duration() <= 0 ? 1 : (int) Math.max(1, Math.floor(z.duration() / z.interval()));
         int[] left = {pulses};
+        if (fx()) {
+            vfx.zoneStart(skill, casterId, at, z.radius(), delayTicks);
+        }
         Bukkit.getRegionScheduler().runAtFixedRate(plugin, at, task -> {
             if (left[0]-- <= 0) {
                 task.cancel();
@@ -286,14 +360,15 @@ public final class SkillExecutor {
                 task.cancel();
                 return;
             }
+            if (fx()) {
+                vfx.zonePulse(skill, casterId, at, z.radius(), left[0] <= 0);
+            }
             pulse(owner, skill, at, z, stats);
         }, delayTicks, periodTicks);
     }
 
     /** 在效果位置的區域執行緒上執行；施法者可能在別的區域，所以只讀它的 UUID 與事先取好的數值。 */
     private void pulse(Player caster, SkillTree.Skill skill, Location at, SkillEffect.Zone z, StatCalculator.Result stats) {
-        World w = at.getWorld();
-        w.spawnParticle(Particle.WITCH, at, 20, z.radius() / 2, 0.2, z.radius() / 2, 0.01);
         Collection<Entity> near = nearby(at, z.radius());
         for (SkillEffect inner : z.effects()) {
             for (Entity e : near) {
@@ -319,6 +394,9 @@ public final class SkillExecutor {
                         if (type != null && (forAllies ? ally : enemy) && (forAllies
                                 || !Double.isNaN(fireHit(caster, skill, le, FoilaSkillHitEvent.Effect.DEBUFF, false, 0, p.effect())))) {
                             le.addPotionEffect(new PotionEffect(type, p.seconds() * 20, p.amplifier()));
+                            if (!forAllies && fx()) {
+                                vfx.debuff(skill, caster.getUniqueId(), le);
+                            }
                         }
                     }
                     case SkillEffect.Buff b -> {
@@ -373,6 +451,9 @@ public final class SkillExecutor {
             SkillDamage.deal(target, caster, dmg, true);
         } else {
             SkillDamage.dealSourceless(target, dmg);
+        }
+        if (fx()) {
+            vfx.hit(skill, caster.getUniqueId(), target, o.crit());
         }
     }
 

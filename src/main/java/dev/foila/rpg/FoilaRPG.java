@@ -115,6 +115,7 @@ public final class FoilaRPG extends JavaPlugin {
         saveResourceIfMissing("equipment.yml");
         saveResourceIfMissing("guild.yml");
         saveResourceIfMissing(dev.foila.rpg.resourcepack.ResourcePackService.FILE);
+        saveResourceIfMissing(dev.foila.rpg.vfx.VfxService.FILE);
         Path data = getDataFolder().toPath();
         Path logs = data.resolve("logs");
 
@@ -228,6 +229,27 @@ public final class FoilaRPG extends JavaPlugin {
         }
     }
 
+    /** 技能特效（vfx.yml）。讀取失敗只停用特效，技能照常運作。 */
+    private void startVfx(dev.foila.rpg.skill.SkillExecutor executor) {
+        try {
+            dev.foila.rpg.vfx.VfxService vfx = new dev.foila.rpg.vfx.VfxService(this, getLogger());
+            vfx.reload();
+            executor.setVfx(vfx);
+            dev.foila.rpg.vfx.VfxCommand vfxCmd = new dev.foila.rpg.vfx.VfxCommand(vfx,
+                    id -> profiles.skills().find(id),
+                    () -> profiles.skills().all().stream().filter(s -> s.active() != null)
+                            .map(dev.foila.rpg.core.SkillTree.Skill::id).sorted().toList());
+            getCommand("foilavfx").setExecutor(vfxCmd);
+            getCommand("foilavfx").setTabCompleter(vfxCmd);
+            getServer().getPluginManager().registerEvents(vfxCmd, this);
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                p.getScheduler().run(this, t -> vfx.onJoin(p), null);
+            }
+        } catch (RuntimeException ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "技能特效啟動失敗（技能照常運作，只是沒有特效）", ex);
+        }
+    }
+
     /** 材質包推送（resourcepack.yml，預設關閉）。見 {@link dev.foila.rpg.resourcepack.ResourcePackService}。 */
     private void startResourcePacks() {
         try {
@@ -321,7 +343,10 @@ public final class FoilaRPG extends JavaPlugin {
 
         skillService = new dev.foila.rpg.skill.SkillService(this, profiles, skillSettings,
                 w -> worldGroups.get().inventoryGroupOf(w), getLogger());
-        skillService.setExecutor(new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger()));
+        dev.foila.rpg.skill.SkillExecutor skillExecutor =
+                new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger());
+        skillService.setExecutor(skillExecutor);
+        startVfx(skillExecutor);
         dev.foila.rpg.gear.EquipmentService equipment = new dev.foila.rpg.gear.EquipmentService(gearSettings,
                 new dev.foila.rpg.gear.GearItems(this), profiles);
         profiles.setExtraModifiers(id -> {
