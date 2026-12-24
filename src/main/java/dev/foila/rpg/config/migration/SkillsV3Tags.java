@@ -45,6 +45,10 @@ public final class SkillsV3Tags extends ConfigMigration {
         for (Map.Entry<String, List<String>> e : TAGS.entrySet()) {
             String path = "skills." + e.getKey();
             ConfigurationSection cur = cfg.getConfigurationSection(path);
+            if (cur == null && cfg.get(path) instanceof Map<?, ?> raw) {
+                // 同一次遷移裡前一步用 Map 寫入的技能還不是 section
+                cur = cfg.createSection(path, raw);
+            }
             if (cur == null) {
                 continue;
             }
