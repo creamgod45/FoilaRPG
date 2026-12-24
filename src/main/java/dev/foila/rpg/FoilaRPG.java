@@ -106,6 +106,7 @@ public final class FoilaRPG extends JavaPlugin {
     private dev.foila.rpg.skill.SkillService skillService;
     private dev.foila.rpg.gear.GearSettings gearSettings;
     private dev.foila.rpg.guild.GuildSettings guildSettings;
+    private dev.foila.rpg.resourcepack.ResourcePackService resourcePacks;
 
     @Override
     public void onEnable() {
@@ -113,6 +114,7 @@ public final class FoilaRPG extends JavaPlugin {
         saveResourceIfMissing("skills.yml");
         saveResourceIfMissing("equipment.yml");
         saveResourceIfMissing("guild.yml");
+        saveResourceIfMissing(dev.foila.rpg.resourcepack.ResourcePackService.FILE);
         Path data = getDataFolder().toPath();
         Path logs = data.resolve("logs");
 
@@ -152,6 +154,8 @@ public final class FoilaRPG extends JavaPlugin {
 
             // F3+F4 切換器權限不碰資料庫，維護模式下也照常運作（管理員處理問題時用得到）
             GameModeSwitcher.start(this, switcherSettings, getLogger());
+            // 材質包推送也不碰資料庫；設定錯誤只停用推送，不影響其他功能
+            startResourcePacks();
 
             database = new Database(settings.db());
             SchemaMigrator migrator = database.migrator();
@@ -221,6 +225,18 @@ public final class FoilaRPG extends JavaPlugin {
             Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
             getLogger().severe("FoilaRPG 啟動失敗，插件已停用：" + cause.getMessage());
             getServer().getPluginManager().disablePlugin(this);
+        }
+    }
+
+    /** 材質包推送（resourcepack.yml，預設關閉）。見 {@link dev.foila.rpg.resourcepack.ResourcePackService}。 */
+    private void startResourcePacks() {
+        try {
+            resourcePacks = dev.foila.rpg.resourcepack.ResourcePackService.start(this, getLogger());
+            dev.foila.rpg.resourcepack.PackCommand packCmd = new dev.foila.rpg.resourcepack.PackCommand(resourcePacks);
+            getCommand("foilapack").setExecutor(packCmd);
+            getCommand("foilapack").setTabCompleter(packCmd);
+        } catch (RuntimeException ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "材質包推送啟動失敗（其他功能不受影響）", ex);
         }
     }
 
@@ -434,6 +450,9 @@ public final class FoilaRPG extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (resourcePacks != null) {
+            resourcePacks.shutdown();
+        }
         if (bags != null) {
             // 開著的提袋：最新內容已記在玩家存檔（PDC），關服時原版會寫入；下次登入補寫資料庫並解鎖
             try {

@@ -44,6 +44,10 @@ commands:
     description: 公會：建立、邀請、加入、離開、階級、資金
     usage: /foilaguild <create|info|invite|accept|leave|kick|rank|perm|deposit|withdraw|upgrade|disband|ledger>
     permission: foila.use
+  foilapack:
+    description: 材質包：重新下載（get）；管理員查看狀態、重讀清單、切換下載來源、推送
+    usage: /foilapack <get|status|reload|source [auto|auto-backup|primary|backup] [push]|push <all|玩家>>
+    permission: foila.use
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -74,4 +78,7 @@ permissions:
     default: op
   foila.admin.guild:
     description: 公會管理（強制解散、查看任何公會的流水帳）
+    default: op
+  foila.admin.pack:
+    description: 材質包管理（status、reload、source、push）
     default: op
