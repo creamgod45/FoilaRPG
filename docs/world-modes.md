@@ -66,3 +66,19 @@ boolean city = modes.isCity(player.getWorld());
 `getFromId()`／`getToId()` 回傳 `"rpg"`／`"city"`。同模式世界之間移動、剛進服時不觸發。
 
 EliteMobs-Folia（`FoilaRpgWorldModes`）與 CityGen（`FoilaModes`）都用反射取得這個服務；FoilaRPG 沒裝時各自退回原本的判斷。
+
+## Shift+F 玩家選單
+
+蹲下按副手鍵（Shift+F）依模式開選單，事件會被取消（不交換主副手）；不蹲下的 F 仍是技能模式。
+
+```yaml
+world-modes:
+  menu-key:
+    enabled: true
+    commands:
+      rpg: "console: zm open player_main %player%"   # zMenu 1.1：/zm open <選單> [玩家]
+      city: "player: cm"                             # zMenu 城市選單 /citymenu（別名 /cm）
+```
+
+`player:` 以玩家身分執行（玩家要有該指令的權限），`console:` 由主控台在全域執行緒執行；`%player%` 換成玩家名稱。
+某個模式寫 `""` 就不處理（照原版交換主副手），`enabled: false` 全部不處理。伺服器上如果別的插件也綁了 Shift+F 開選單，要關掉那邊，不然會開兩次。

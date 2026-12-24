@@ -23,8 +23,15 @@ public final class WorldModeRules {
     private final WorldMode defaultMode;
     private final Map<String, WorldMode> groupModes;
     private final Map<WorldMode, ModeProfile> profiles;
+    private final MenuKey menuKey;
 
     public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles) {
+        this(defaultMode, groupModes, profiles, MenuKey.DEFAULTS);
+    }
+
+    public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles,
+                          MenuKey menuKey) {
+        this.menuKey = menuKey == null ? MenuKey.DEFAULTS : menuKey;
         this.defaultMode = defaultMode == null ? WorldMode.RPG : defaultMode;
         this.groupModes = Collections.unmodifiableMap(new LinkedHashMap<>(groupModes));
         EnumMap<WorldMode, ModeProfile> p = new EnumMap<>(WorldMode.class);
@@ -32,6 +39,11 @@ public final class WorldModeRules {
         p.put(WorldMode.CITY, ModeProfile.CITY_DEFAULT);
         p.putAll(profiles);
         this.profiles = Collections.unmodifiableMap(p);
+    }
+
+    /** Shift+F 開選單的設定。 */
+    public MenuKey menuKey() {
+        return menuKey;
     }
 
     public WorldMode defaultMode() {
