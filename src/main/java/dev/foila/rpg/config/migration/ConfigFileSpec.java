@@ -52,7 +52,8 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(
             new SkillsV1Baseline(),
-            new SkillsV2BranchesAndActives()));
+            new SkillsV2BranchesAndActives(),
+            new SkillsV3Tags()));
 
     public static List<ConfigFileSpec> all() {
         return List.of(CONFIG, SKILLS);

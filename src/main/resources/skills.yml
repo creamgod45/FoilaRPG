@@ -21,7 +21,7 @@
 #     taunt      {radius}；restore {amount}（回復技能資源）；cleanse {target: self|allies, radius}
 #   技能目前不打玩家（PvE 為主）；allies 包含施法者自己與範圍內的其他玩家。
 # 檔案版本，由插件管理，請勿手動修改
-config-version: 2
+config-version: 3
 
 # 分支裡第 N 層的技能，要先在同一分支投入這麼多技能點才能學（目前每條分支 6 個節點，門檻依此調整）
 tier-points: {1: 0, 2: 2, 3: 6, 4: 9}

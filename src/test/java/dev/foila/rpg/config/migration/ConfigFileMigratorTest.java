@@ -244,10 +244,13 @@ class ConfigFileMigratorTest {
         copyResource("history/skills-unversioned-614e797.yml", f);
         ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.SKILLS, "test");
         Assertions.assertEquals(0, r.from());
-        Assertions.assertEquals(2, r.to());
-        Assertions.assertEquals(List.of("v1 SkillsV1Baseline", "v2 SkillsV2BranchesAndActives"), r.steps());
+        Assertions.assertEquals(3, r.to());
+        Assertions.assertEquals(List.of("v1 SkillsV1Baseline", "v2 SkillsV2BranchesAndActives", "v3 SkillsV3Tags"),
+                r.steps());
         YamlConfiguration after = YamlConfiguration.loadConfiguration(f.toFile());
-        Assertions.assertEquals(2, after.getInt("config-version"));
+        Assertions.assertEquals(3, after.getInt("config-version"));
+        Assertions.assertEquals(List.of("fire"), after.getStringList("skills.fireball.tags"), "v3 補上技能標籤");
+        Assertions.assertFalse(after.contains("skills.iron_skin.tags"), "被動技能不加標籤");
         // v1 的原型技能沒改過，換成 v2 的定義（berserk 改到 fury 分支，不再要求 iron_skin）
         Assertions.assertEquals("fury", after.getString("skills.berserk.branch"));
         Assertions.assertEquals(List.of(), after.getStringList("skills.berserk.requires"));
@@ -281,6 +284,32 @@ class ConfigFileMigratorTest {
         Assertions.assertEquals("guard", after.getString("skills.iron_skin.branch"), "補上分支");
         Assertions.assertEquals("passive", after.getString("skills.iron_skin.type"));
         Assertions.assertTrue(after.contains("skills.meteor"), "新技能加入");
+    }
+
+    @Test
+    void skillsV3KeepsUserTagsAndOnlyTagsActiveSkills(@TempDir Path dir) throws Exception {
+        Path f = dir.resolve("skills.yml");
+        Files.writeString(f, """
+                config-version: 2
+                skills:
+                  fireball:
+                    class: mage
+                    type: active
+                    tags: [arcane]
+                  frost_bolt:
+                    class: mage
+                    type: active
+                  smite:
+                    class: priest
+                    type: passive
+                """, StandardCharsets.UTF_8);
+        ConfigFileMigrator.Result r = migrator(dir).migrate(ConfigFileSpec.SKILLS, "test");
+        Assertions.assertEquals(List.of("v3 SkillsV3Tags"), r.steps());
+        YamlConfiguration after = YamlConfiguration.loadConfiguration(f.toFile());
+        Assertions.assertEquals(List.of("arcane"), after.getStringList("skills.fireball.tags"), "使用者的標籤保留");
+        Assertions.assertEquals(List.of("frost"), after.getStringList("skills.frost_bolt.tags"));
+        Assertions.assertFalse(after.contains("skills.smite.tags"), "改成被動的技能不加");
+        Assertions.assertFalse(after.contains("skills.meteor"), "v3 不新增技能");
     }
 
     @Test
