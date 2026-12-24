@@ -1,8 +1,9 @@
 name: 編譯、測試、打包
 
 # 每次推送都會編譯並跑全部測試（含 PostgreSQL）。
-# 推送到 main 以外的分支、或手動執行時，會再建立一個預先發行版（pre-release）並附上插件 jar：
-#   - 預設是「草稿」：只有對這個 repo 有寫入權限的人看得到，不會公開。
+# 推送（含 main）或手動執行時，會再建立一個預先發行版（pre-release）並附上插件 jar：
+#   - 推到 main：直接公開（不是草稿）。
+#   - 推到其他分支：草稿，只有對這個 repo 有寫入權限的人看得到。
 #   - 手動執行時勾選「publish」才會直接公開。
 on:
   push:
@@ -120,7 +121,7 @@ jobs:
     needs: build
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref != 'refs/heads/main')
+      github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,7 +136,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
-          PUBLISH: ${{ github.event.inputs.publish == 'true' }}
+          PUBLISH: ${{ github.event.inputs.publish == 'true' || github.ref == 'refs/heads/main' }}
           BRANCH: ${{ github.ref_name }}
         run: |
           # 發行版名稱：遞增的 build 編號（本工作流程的執行次數）＋台北時間，不用 commit 雜湊
