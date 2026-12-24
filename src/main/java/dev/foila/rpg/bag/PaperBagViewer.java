@@ -122,7 +122,7 @@ public final class PaperBagViewer implements BagService.Viewer {
 
     @Override
     public boolean openView(UUID bagId, BagType type, List<byte[]> contents) {
-        BagHolder holder = new BagHolder(bagId, player.getUniqueId());
+        BagHolder holder = new BagHolder(bagId, player.getUniqueId(), type);
         Inventory inv = Bukkit.createInventory(holder, type.size(), Component.text(type.name(), NamedTextColor.DARK_GRAY));
         holder.bind(inv);
         ItemStack[] stacks = new ItemStack[type.size()];

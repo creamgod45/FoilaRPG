@@ -23,6 +23,11 @@ public final class BagConfig {
         return id.equals("small") || id.equals("large") ? "foila:bag_" + id : "";
     }
 
+    /** 沒寫 holds-bags 時的預設：大背包可以放小背包，其他種類不收提袋。 */
+    static List<String> defaultHolds(String id) {
+        return id.equals("large") ? List.of("small") : List.of();
+    }
+
     private BagConfig() {
     }
 
@@ -97,9 +102,41 @@ public final class BagConfig {
                     problems.add(p + ".model 格式要像 foila:bag_small（命名空間:路徑，小寫英數、底線、連字號、點、斜線），"
                             + "或留空不設定：" + model);
                 }
-                types.put(id, new BagType(id, name, material, rows, groups, model));
+                Set<String> holds = new HashSet<>();
+                List<String> rawHolds = t.contains("holds-bags") ? t.getStringList("holds-bags") : defaultHolds(id);
+                for (String h : rawHolds) {
+                    String hid = h.trim();
+                    if (hid.equals(id)) {
+                        problems.add(p + ".holds-bags 不能包含自己（提袋不能放進同種提袋）");
+                    } else if (!hid.isEmpty()) {
+                        holds.add(hid);
+                    }
+                }
+                types.put(id, new BagType(id, name, material, rows, groups, model, holds));
             }
         }
+        // 只允許一層：被收的種類必須存在，而且自己不能再收提袋（避免大包放中包、中包放小包的多層套娃）
+        for (BagType t : types.values()) {
+            for (String inner : t.holds()) {
+                BagType in = types.get(inner);
+                if (in == null) {
+                    // 沒寫 holds-bags、用預設值時，對方種類不存在就安靜略過
+                    if (ts.getConfigurationSection(t.id()).contains("holds-bags")) {
+                        problems.add("bags.types." + t.id() + ".holds-bags 有不存在的提袋種類：" + inner);
+                    }
+                } else if (!in.holds().isEmpty()) {
+                    problems.add("bags.types." + t.id() + ".holds-bags 的 " + inner
+                            + " 自己也能收提袋；提袋只能放一層，請清空 bags.types." + inner + ".holds-bags");
+                }
+            }
+        }
+        Map<String, BagType> cleaned = new LinkedHashMap<>();
+        for (BagType t : types.values()) {
+            Set<String> keep = new HashSet<>(t.holds());
+            keep.retainAll(types.keySet()); // 預設值裡不存在的種類拿掉
+            cleaned.put(t.id(), new BagType(t.id(), t.name(), t.material(), t.rows(), t.groups(), t.model(), keep));
+        }
+        types = cleaned;
         if (enabled && types.isEmpty()) {
             problems.add("bags.types 至少要有一種提袋");
         }

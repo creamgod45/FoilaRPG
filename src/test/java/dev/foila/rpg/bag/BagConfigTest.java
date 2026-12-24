@@ -87,4 +87,42 @@ class BagConfigTest {
         c.set("bags.types.a.model", "mypack:bags/a");
         Assertions.assertEquals("mypack:bags/a", BagConfig.load(c).type("a").orElseThrow().model());
     }
+
+    @Test
+    void largeHoldsSmallByDefaultButNotTheOtherWay() throws Exception {
+        BagSettings s = BagConfig.load(bundled());
+        BagType small = s.type("small").orElseThrow();
+        BagType large = s.type("large").orElseThrow();
+        Assertions.assertTrue(large.canHold("small"), "大背包預設可以放小背包");
+        Assertions.assertFalse(large.canHold("large"), "不能放同種提袋");
+        Assertions.assertFalse(small.canHold("large"), "小背包不能放大背包");
+        Assertions.assertFalse(small.canHold("small"));
+        Assertions.assertFalse(large.canHold(null));
+    }
+
+    @Test
+    void holdsBagsCanBeTurnedOffOrPointToMissingDefault() {
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.types.large.rows", 4);
+        c.set("bags.types.large.holds-bags", List.of());
+        Assertions.assertFalse(BagConfig.load(c).type("large").orElseThrow().canHold("small"));
+
+        YamlConfiguration d = new YamlConfiguration();
+        d.set("bags.types.large.rows", 4); // 預設收 small，但 small 不存在：安靜略過
+        Assertions.assertEquals(Set.of(), BagConfig.load(d).type("large").orElseThrow().holds());
+    }
+
+    @Test
+    void holdsBagsAllowsOnlyOneLevel() {
+        YamlConfiguration c = new YamlConfiguration();
+        c.set("bags.types.small.rows", 1);
+        c.set("bags.types.medium.rows", 2);
+        c.set("bags.types.medium.holds-bags", List.of("small"));
+        c.set("bags.types.big.rows", 6);
+        c.set("bags.types.big.holds-bags", List.of("medium", "ghost", "big"));
+        var ex = Assertions.assertThrows(IllegalArgumentException.class, () -> BagConfig.load(c));
+        Assertions.assertTrue(ex.getMessage().contains("bags.types.big.holds-bags 的 medium"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("ghost"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("不能包含自己"), ex.getMessage());
+    }
 }

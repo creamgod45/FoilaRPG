@@ -10,11 +10,18 @@ public final class BagHolder implements InventoryHolder {
 
     private final UUID bagId;
     private final UUID viewer;
+    private final BagType type;
     private Inventory inventory;
 
-    public BagHolder(UUID bagId, UUID viewer) {
+    public BagHolder(UUID bagId, UUID viewer, BagType type) {
         this.bagId = bagId;
         this.viewer = viewer;
+        this.type = type;
+    }
+
+    /** 開著的這個提袋的種類（決定能不能收其他提袋）。 */
+    public BagType type() {
+        return type;
     }
 
     public UUID bagId() {

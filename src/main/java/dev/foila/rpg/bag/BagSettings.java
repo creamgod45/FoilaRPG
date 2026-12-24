@@ -10,7 +10,7 @@ import java.util.Set;
  * @param enabled       是否啟用
  * @param saveTicks     打開期間，變動後多久寫一次玩家存檔與資料庫（tick）
  * @param types         提袋種類
- * @param denyMaterials 不可放進提袋的物品材質（大寫 Material 名稱）；提袋本身一律不可放進提袋
+ * @param denyMaterials 不可放進提袋的物品材質（大寫 Material 名稱）；提袋放提袋見 {@link BagType#holds()}
  */
 public record BagSettings(boolean enabled, int saveTicks, Map<String, BagType> types, Set<String> denyMaterials) {
 

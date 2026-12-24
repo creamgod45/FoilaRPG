@@ -195,7 +195,7 @@ world-inventories:
   safety-check-seconds: 5
 
 # 提袋（小背包）：提袋是一個物品，右鍵打開，內容只存在資料庫（不寫在物品上）。
-# 同一個提袋同時只能一人打開；開著時不能移動提袋，提袋不能放進提袋。
+# 同一個提袋同時只能一人打開；開著時不能移動提袋；大背包可以放小背包（holds-bags），只能一層。
 # 啟用前先執行 /foiladb migrate 升到資料庫 v6。用 /foilabag give <種類> [玩家] 發提袋。
 bags:
   enabled: false
@@ -204,7 +204,9 @@ bags:
   # 提袋種類：name 顯示名稱、material 物品材質、rows 容量列數（每列 9 格，1 到 6）、
   # groups 可以打開的世界群組（空 = 任何群組）、
   # model 物品模型（材質包裡的 item_model）。small、large 沒寫時用伺服器材質包附的 foila:bag_small、foila:bag_large；
-  # 其他種類沒寫就不設模型；寫 none 關閉。舊的提袋在玩家右鍵打開時換上模型
+  # 其他種類沒寫就不設模型；寫 none 關閉。舊的提袋在玩家右鍵打開時換上模型。
+  # holds-bags 可以放進這種提袋的其他提袋種類；沒寫時 large 收 small，其他種類不收。只能一層：
+  # 被收的種類自己的 holds-bags 必須是空的，也不能收自己。放進去的提袋內容仍存在資料庫，放在裡面時打不開
   types:
     small:
       name: 小背包
@@ -216,7 +218,7 @@ bags:
       material: RABBIT_HIDE
       rows: 4
       groups: []
-  # 不能放進提袋的物品材質（例如 SHULKER_BOX）；提袋本身一律不能放進提袋
+  # 不能放進提袋的物品材質（例如 SHULKER_BOX）；提袋能不能放提袋由上面的 holds-bags 決定
   deny-materials: []
 
 # 遊戲端功能

@@ -1,5 +1,7 @@
 package dev.foila.rpg.bag;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -23,8 +25,13 @@ import org.bukkit.plugin.Plugin;
 /**
  * 提袋的事件：右鍵打開、介面內的防複製檢查、關閉時寫回、登入補寫。
  *
- * <p>提袋介面開著時，任何牽涉提袋物品的操作都會被取消（點擊、數字鍵交換、副手交換、拖曳、丟出），
- * 所以開著的提袋不會被丟出、放進自己或其他提袋。禁止的材質不能放進提袋。
+ * <p>提袋介面開著時，任何牽涉「開著的這個提袋」的操作都會被取消（點擊、數字鍵交換、副手交換、拖曳、丟出；
+ * 用編號比對，所以複製出來的同編號物品也一樣），開著的提袋不會被移動、丟出或放進自己。
+ * 其他提袋只有在開著的提袋種類收這種提袋時（{@code holds-bags}，預設大背包收小背包）才能放進去，
+ * 拿出來一律可以。設定保證只有一層（被收的種類不能再收提袋）。禁止的材質不能放進提袋。
+ *
+ * <p>放進去的提袋只是一個帶編號的物品，它的內容仍在資料庫、用自己的鎖，所以不會因為被放進另一個提袋而被複製；
+ * 提袋只能拿在主手打開，放在別的提袋裡時打不開。
  */
 public final class BagListener implements Listener {
 
@@ -108,7 +115,17 @@ public final class BagListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (involvesBag(event, player) || putsDeniedIntoBag(event, top, player)) {
+        if (touchesOpenBag(event, player, holder)) {
+            event.setCancelled(true);
+            return;
+        }
+        ItemStack incoming = bagGoingIn(event, top, player);
+        if (incoming != null && !canNest(holder, incoming)) {
+            event.setCancelled(true);
+            player.sendMessage(Component.text(nestRefusal(holder, incoming), NamedTextColor.YELLOW));
+            return;
+        }
+        if (putsDeniedIntoBag(event, top, player)) {
             event.setCancelled(true);
             return;
         }
@@ -122,13 +139,18 @@ public final class BagListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (!(top.getHolder(false) instanceof BagHolder)) {
+        if (!(top.getHolder(false) instanceof BagHolder holder)) {
             return;
         }
         ItemStack dragged = event.getOldCursor();
         boolean touchesTop = event.getRawSlots().stream().anyMatch(s -> s < top.getSize());
-        if (items.isBag(dragged) || (touchesTop && denied(dragged))) {
+        if (isOpenBag(dragged, holder) || (touchesTop && denied(dragged))) {
             event.setCancelled(true);
+            return;
+        }
+        if (touchesTop && items.isBag(dragged) && !canNest(holder, dragged)) {
+            event.setCancelled(true);
+            event.getWhoClicked().sendMessage(Component.text(nestRefusal(holder, dragged), NamedTextColor.YELLOW));
             return;
         }
         if (event.getWhoClicked() instanceof Player player) {
@@ -145,18 +167,63 @@ public final class BagListener implements Listener {
         service.close(wrap(player), holder.bagId(), PaperBagViewer.serialize(top.getContents()));
     }
 
-    private boolean involvesBag(InventoryClickEvent e, Player player) {
-        if (items.isBag(e.getCurrentItem()) || items.isBag(e.getCursor())) {
+    /** 物品是不是開著的這個提袋（同編號的複製品也算）。 */
+    private boolean isOpenBag(ItemStack it, BagHolder holder) {
+        return items.read(it).map(h -> h.bagId().equals(holder.bagId())).orElse(false);
+    }
+
+    /** 這次點擊會不會動到開著的提袋本身（點到、拿在游標上、數字鍵或副手交換到它）。 */
+    private boolean touchesOpenBag(InventoryClickEvent e, Player player, BagHolder holder) {
+        if (isOpenBag(e.getCurrentItem(), holder) || isOpenBag(e.getCursor(), holder)) {
             return true;
         }
         if (e.getClick() == ClickType.NUMBER_KEY && e.getHotbarButton() >= 0
-                && items.isBag(player.getInventory().getItem(e.getHotbarButton()))) {
+                && isOpenBag(player.getInventory().getItem(e.getHotbarButton()), holder)) {
             return true;
         }
-        if (e.getClick() == ClickType.SWAP_OFFHAND && items.isBag(player.getInventory().getItemInOffHand())) {
+        if (e.getClick() == ClickType.SWAP_OFFHAND && isOpenBag(player.getInventory().getItemInOffHand(), holder)) {
             return true;
         }
+        // 雙擊收集到游標：提袋不能疊，不需要這個操作，一律擋掉比較單純
         return e.getAction() == InventoryAction.COLLECT_TO_CURSOR && items.isBag(e.getCursor());
+    }
+
+    /** 這次點擊會放進提袋介面的提袋物品；沒有就回傳 null。 */
+    private ItemStack bagGoingIn(InventoryClickEvent e, Inventory top, Player player) {
+        boolean clickedTop = e.getRawSlot() >= 0 && e.getRawSlot() < top.getSize();
+        if (clickedTop) {
+            if (items.isBag(e.getCursor())) {
+                return e.getCursor();
+            }
+            if (e.getClick() == ClickType.NUMBER_KEY && e.getHotbarButton() >= 0) {
+                ItemStack hot = player.getInventory().getItem(e.getHotbarButton());
+                return items.isBag(hot) ? hot : null;
+            }
+            if (e.getClick() == ClickType.SWAP_OFFHAND) {
+                ItemStack off = player.getInventory().getItemInOffHand();
+                return items.isBag(off) ? off : null;
+            }
+            return null;
+        }
+        if (e.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY && items.isBag(e.getCurrentItem())) {
+            return e.getCurrentItem();
+        }
+        return null;
+    }
+
+    /** 開著的提袋收不收這個提袋（只看種類；同編號已在前面擋掉）。 */
+    private boolean canNest(BagHolder holder, ItemStack bag) {
+        return items.read(bag).map(h -> !h.bagId().equals(holder.bagId()) && holder.type().canHold(h.type()))
+                .orElse(false);
+    }
+
+    private String nestRefusal(BagHolder holder, ItemStack bag) {
+        String inner = items.read(bag).flatMap(h -> service.settings().type(h.type())).map(BagType::name)
+                .orElse("這個提袋");
+        if (holder.type().holds().isEmpty()) {
+            return holder.type().name() + "不能放提袋";
+        }
+        return inner + "不能放進" + holder.type().name();
     }
 
     /** 這次點擊會不會把禁止的物品放進提袋。 */
