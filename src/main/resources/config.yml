@@ -206,6 +206,17 @@ world-modes:
       # 體能類：力量（近戰攻擊、負重）、體力（生命、防禦）、敏捷（移動速度、攻速、迴避）
       attributes: [str, vit, agi]
       zero-derived: [mp, matk, cooldown_reduction]
+  # Shift+F（蹲下按副手鍵）開玩家選單，依模式執行不同指令；不蹲下的 F 仍是技能模式。
+  # "player: 指令" 以玩家身分執行（要有該指令權限），"console: 指令" 由主控台執行；%player% 換成玩家名稱。
+  # 某個模式寫空字串 "" = 那裡不處理 Shift+F（照原版交換主副手）。enabled: false = 完全不處理（交給別的插件）。
+  # 其他插件也綁了 Shift+F 開選單時要關掉那邊，不然會開兩次。
+  menu-key:
+    enabled: true
+    commands:
+      # RPG 世界：zMenu 的 player_main 選單（zMenu 1.1：/zm open <選單> [玩家]）
+      rpg: "console: zm open player_main %player%"
+      # 末日城市：zMenu 的城市選單（/citymenu，別名 /cm）
+      city: "player: cm"
 
 world-inventories:
   enabled: false

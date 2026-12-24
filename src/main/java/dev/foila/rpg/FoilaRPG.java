@@ -139,6 +139,8 @@ public final class FoilaRPG extends JavaPlugin {
                     dev.foila.rpg.world.WorldModeConfig.load(getConfig(), worldGroups.get().inventoryGroups()), getLogger());
             groupsCmd.setWorldModes(worldModes);
             getServer().getPluginManager().registerEvents(worldModes, this);
+            getServer().getPluginManager().registerEvents(
+                    new dev.foila.rpg.world.MenuKeyListener(this, worldModes, getLogger()), this);
             getServer().getServicesManager().register(dev.foila.rpg.api.WorldModeService.class, worldModes, this,
                     ServicePriority.Normal);
             for (Player online : Bukkit.getOnlinePlayers()) {
@@ -421,6 +423,8 @@ public final class FoilaRPG extends JavaPlugin {
         for (String g : worldGroups.get().inventoryGroups()) {
             getLogger().info("背包群組 " + g + " → 模式 " + r.modeOfGroup(g).id());
         }
+        dev.foila.rpg.world.MenuKey key = r.menuKey();
+        getLogger().info("Shift+F 玩家選單：" + (key.enabled() ? "開啟 " + key.commands() : "關閉"));
     }
 
     /** 玩家換到另一種模式的世界（在玩家的執行緒上）：不能用技能的模式先清掉技能狀態，再重算屬性並提示。 */

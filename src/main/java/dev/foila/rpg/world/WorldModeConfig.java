@@ -60,7 +60,7 @@ public final class WorldModeConfig {
             for (String g : inventoryGroups) {
                 guessed.put(g, guess(g));
             }
-            return new WorldModeRules(WorldMode.RPG, guessed, Map.of());
+            return new WorldModeRules(WorldMode.RPG, guessed, Map.of(), MenuKey.DEFAULTS);
         }
         WorldMode def = mode(c.getString("default", "rpg"), "world-modes.default", problems).orElse(WorldMode.RPG);
         Map<String, WorldMode> groups = new LinkedHashMap<>();
@@ -90,7 +90,25 @@ public final class WorldModeConfig {
                         WorldModeRules.DEFAULTS.profile(m.get()), problems));
             }
         }
-        return new WorldModeRules(def, groups, profiles);
+        return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key")));
+    }
+
+    /** world-modes.menu-key；沒有這個區段時用預設（開啟，城市 /cm，RPG 世界 player_main）。 */
+    private static MenuKey menuKey(ConfigurationSection s) {
+        if (s == null) {
+            return MenuKey.DEFAULTS;
+        }
+        Map<WorldMode, MenuKey.Command> cmds = new EnumMap<>(WorldMode.class);
+        cmds.putAll(MenuKey.DEFAULTS.commands());
+        ConfigurationSection cs = s.getConfigurationSection("commands");
+        if (cs != null) {
+            for (WorldMode m : WorldMode.values()) {
+                if (cs.contains(m.id())) {
+                    cmds.put(m, MenuKey.Command.parse(cs.getString(m.id(), "")));
+                }
+            }
+        }
+        return new MenuKey(s.getBoolean("enabled", true), cmds);
     }
 
     private static ModeProfile profile(ConfigurationSection s, String path, ModeProfile d, List<String> problems) {

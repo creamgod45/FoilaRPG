@@ -56,15 +56,23 @@ public final class ConfigV14WorldModes extends ConfigMigration {
         Map<String, Object> modes = new LinkedHashMap<>();
         modes.put("rpg", rpg);
         modes.put("city", city);
+        Map<String, Object> menuCommands = new LinkedHashMap<>();
+        menuCommands.put("rpg", "console: zm open player_main %player%");
+        menuCommands.put("city", "player: cm");
+        Map<String, Object> menuKey = new LinkedHashMap<>();
+        menuKey.put("enabled", true);
+        menuKey.put("commands", menuCommands);
         Map<String, Object> section = new LinkedHashMap<>();
         section.put("default", "rpg");
         section.put("groups", groups);
         section.put("modes", modes);
+        section.put("menu-key", menuKey);
         cfg.createSection("world-modes", section);
         cfg.setComments("world-modes", List.of(
                 "世界模式（v14 新增）：每個背包群組是 rpg（冷兵器 RPG 世界）或 city（末日城市）。",
                 "city 不能選職業、學或放技能，也不帶 RPG 的職業與技能加成；屬性點保留，只有 attributes 列出的屬性生效。",
-                "CityGen、EliteMobs 透過 FoilaRPG 的 WorldModeService 查詢模式。改完用 /foilagroups reload 立即生效。"));
+                "CityGen、EliteMobs 透過 FoilaRPG 的 WorldModeService 查詢模式。改完用 /foilagroups reload 立即生效。",
+                "menu-key：Shift+F（蹲下按副手鍵）依模式開玩家選單；player: 以玩家身分執行，console: 由主控台執行，%player% 換成玩家名稱。"));
         changes.added("world-modes", "groups " + groups);
     }
 

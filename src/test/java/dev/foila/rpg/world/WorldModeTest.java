@@ -136,4 +136,38 @@ class WorldModeTest {
         new ConfigV14WorldModes().apply(cfg, new ConfigMigration.Changes());
         Assertions.assertEquals("city", cfg.getString("world-modes.groups.arena"), "已有 world-modes 不動");
     }
+
+    @Test
+    void menuKeyDefaultsAndParsing() throws Exception {
+        WorldModeRules d = WorldModeConfig.load(resource("config.yml"), Set.of("rpg", "city"));
+        MenuKey key = d.menuKey();
+        Assertions.assertTrue(key.enabled());
+        MenuKey.Command city = key.commandFor(WorldMode.CITY).orElseThrow();
+        Assertions.assertFalse(city.console());
+        Assertions.assertEquals("cm", city.command());
+        MenuKey.Command rpg = key.commandFor(WorldMode.RPG).orElseThrow();
+        Assertions.assertTrue(rpg.console());
+        Assertions.assertEquals("zm open player_main Steve", rpg.forPlayer("Steve"));
+
+        Assertions.assertEquals("cm", MenuKey.Command.parse("/cm").command(), "開頭的 / 拿掉");
+        Assertions.assertFalse(MenuKey.Command.parse("cm").console(), "沒寫前綴當作 player");
+        Assertions.assertEquals("warp: spawn", MenuKey.Command.parse("warp: spawn").command(), "不認得的前綴是指令的一部分");
+
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.menu-key.enabled", false);
+        cfg.set("world-modes.menu-key.commands.city", "");
+        MenuKey off = WorldModeConfig.load(cfg, Set.of("rpg", "city")).menuKey();
+        Assertions.assertFalse(off.enabled());
+        Assertions.assertTrue(off.commandFor(WorldMode.CITY).isEmpty(), "空字串 = 這個模式不處理");
+        Assertions.assertTrue(off.commandFor(WorldMode.RPG).isPresent(), "沒寫的模式用預設");
+    }
+
+    @Test
+    void v14MigrationAddsMenuKey() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        new ConfigV14WorldModes().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertTrue(cfg.getBoolean("world-modes.menu-key.enabled"));
+        Assertions.assertEquals("player: cm", cfg.getString("world-modes.menu-key.commands.city"));
+        Assertions.assertEquals("console: zm open player_main %player%", cfg.getString("world-modes.menu-key.commands.rpg"));
+    }
 }
