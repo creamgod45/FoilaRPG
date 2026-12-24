@@ -57,6 +57,11 @@ public final class ProfileService {
     private final Map<UUID, Long> sessions = new ConcurrentHashMap<>();
     private final AtomicLong sessionCounter = new AtomicLong();
     private final KeyedSequencer<UUID> sequencer = new KeyedSequencer<>();
+    /** 技能以外的屬性修飾來源（裝備、暫時增益），由技能與裝備服務啟用後設定。 */
+    private volatile java.util.function.Function<UUID, java.util.List<dev.foila.rpg.core.StatModifier>> extraModifiers =
+            id -> java.util.List.of();
+    /** 屬性重算後的通知（例如更新法力上限）。 */
+    private volatile java.util.function.BiConsumer<UUID, StatCalculator.Result> onRecompute = (id, r) -> { };
 
     public ProfileService(Plugin plugin, Logger log, ProfileStore repo, Settings settings,
                           RpgClass.Registry classes, SkillTree skills, AttributeApplier applier) {
@@ -69,6 +74,15 @@ public final class ProfileService {
         this.formulas = settings.formulas();
         this.applier = applier;
         this.curve = new LevelCurve(settings.levelCap(), settings.xpBaseStep(), settings.xpPerLevelStep());
+    }
+
+    /** 設定技能以外的屬性修飾來源（裝備、增益）。 */
+    public void setExtraModifiers(java.util.function.Function<UUID, java.util.List<dev.foila.rpg.core.StatModifier>> f) {
+        this.extraModifiers = f == null ? id -> java.util.List.of() : f;
+    }
+
+    public void setOnRecompute(java.util.function.BiConsumer<UUID, StatCalculator.Result> listener) {
+        this.onRecompute = listener == null ? (id, r) -> { } : listener;
     }
 
     public Optional<PlayerProfile> get(UUID uuid) {
@@ -107,6 +121,7 @@ public final class ProfileService {
             PlayerProfile profile = new PlayerProfile(snapshot);
             profile.updateName(name);
             StatCalculator.Result derived = recompute(profile.snapshot());
+            onRecompute.accept(uuid, derived);
             PlayerProfile[] accepted = new PlayerProfile[1];
             sessions.computeIfPresent(uuid, (k, current) -> {
                 if (current == session) {
@@ -183,7 +198,7 @@ public final class ProfileService {
         if (profile.isEmpty()) {
             return SkillTree.UnlockResult.UNKNOWN_SKILL;
         }
-        SkillTree.UnlockResult result = profile.get().unlock(skills, skillId);
+        SkillTree.UnlockResult result = profile.get().unlock(skills, skillId, classes.lineage(profile.get().classId()));
         if (result == SkillTree.UnlockResult.OK) {
             refresh(player);
         }
@@ -212,8 +227,31 @@ public final class ProfileService {
         }
     }
 
+    /** 30 級進階轉職。 */
+    public PlayerProfile.AdvanceResult advance(Player player, String classId) {
+        Optional<PlayerProfile> profile = get(player.getUniqueId());
+        if (profile.isEmpty()) {
+            return PlayerProfile.AdvanceResult.NOT_ADVANCED_CLASS;
+        }
+        PlayerProfile.AdvanceResult r = profile.get().advance(classes.find(classId).orElse(null));
+        if (r == PlayerProfile.AdvanceResult.OK) {
+            refresh(player);
+        }
+        return r;
+    }
+
+    /** 玩家職業與來源職業（可學、可施放的技能範圍）。 */
+    public java.util.Set<String> lineage(UUID uuid) {
+        return get(uuid).map(p -> classes.lineage(p.classId())).orElse(java.util.Set.of());
+    }
+
     /** 在玩家的實體執行緒上重算並套用屬性（會同步更新快取）。 */
     public void applyAttributes(Player player) {
+        refresh(player);
+    }
+
+    /** 屬性來源變了（裝備、增益、技能重置）：重算並套用。任何執行緒都可呼叫。 */
+    public void refreshStats(Player player) {
         refresh(player);
     }
 
@@ -221,13 +259,14 @@ public final class ProfileService {
         get(player.getUniqueId()).ifPresent(profile -> {
             StatCalculator.Result r = recompute(profile.snapshot());
             derivedCache.put(player.getUniqueId(), r);
+            onRecompute.accept(player.getUniqueId(), r);
             player.getScheduler().run(plugin, t -> applier.apply(player, r), null);
         });
     }
 
     private StatCalculator.Result recompute(PlayerProfile.Snapshot snap) {
         RpgClass cls = snap.classId() == null ? null : classes.find(snap.classId()).orElse(null);
-        return StatCalculator.compute(snap, cls, skills, formulas);
+        return StatCalculator.compute(snap, cls, skills, formulas, extraModifiers.apply(snap.uuid()));
     }
 
     public Optional<RpgClass> currentClass(PlayerProfile profile) {

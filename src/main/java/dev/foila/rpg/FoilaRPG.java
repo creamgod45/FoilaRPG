@@ -1,36 +1,90 @@
 package dev.foila.rpg;
 
+import dev.foila.rpg.bag.BagAuditLog;
+import dev.foila.rpg.bag.BagCommand;
+import dev.foila.rpg.bag.BagConfig;
+import dev.foila.rpg.bag.BagItems;
+import dev.foila.rpg.bag.BagListener;
+import dev.foila.rpg.bag.BagRepository;
+import dev.foila.rpg.bag.BagService;
+import dev.foila.rpg.bag.BagSettings;
 import dev.foila.rpg.boss.BossService;
+import dev.foila.rpg.client.GameModeSwitcher;
+import dev.foila.rpg.client.GameModeSwitcherSettings;
 import dev.foila.rpg.command.FoilaCommand;
+import dev.foila.rpg.command.DbCommand;
+import dev.foila.rpg.config.migration.ConfigFileMigrator;
+import dev.foila.rpg.config.migration.ConfigFileSpec;
+import dev.foila.rpg.migration.FileMigrationLog;
+import dev.foila.rpg.storage.migration.DbBackupStore;
+import dev.foila.rpg.storage.migration.Migration;
+import dev.foila.rpg.storage.migration.SchemaMigrator;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.RpgClass;
 import dev.foila.rpg.core.SkillTree;
+import dev.foila.rpg.command.EcoCommand;
+import dev.foila.rpg.command.WorldGroupsCommand;
+import dev.foila.rpg.world.WorldGroupsConfig;
+import dev.foila.rpg.world.WorldGroupsRef;
+import dev.foila.rpg.command.PayCommand;
+import dev.foila.rpg.economy.CurrencyDef;
+import dev.foila.rpg.economy.EconomyBridge;
+import dev.foila.rpg.economy.WorldGroupCurrencyResolver;
+import dev.foila.rpg.economy.cmi.CmiSource;
+import dev.foila.rpg.economy.EconomyRepository;
+import dev.foila.rpg.economy.EconomyService;
+import dev.foila.rpg.economy.VaultEconomyProvider;
+import dev.foila.rpg.inventory.WorldInventoryConfig;
+import dev.foila.rpg.inventory.WorldInventoryListener;
+import dev.foila.rpg.inventory.WorldInventoryRepository;
+import dev.foila.rpg.inventory.WorldInventoryService;
+import dev.foila.rpg.inventory.WorldInventorySettings;
 import dev.foila.rpg.listener.CombatListener;
+import dev.foila.rpg.listener.EliteMobsDamageBridge;
+import dev.foila.rpg.listener.MythicMobsDamageBridge;
 import dev.foila.rpg.listener.PlayerListener;
 import dev.foila.rpg.service.AttributeApplier;
 import dev.foila.rpg.service.ProfileService;
 import dev.foila.rpg.storage.Database;
 import dev.foila.rpg.storage.ProfileRepository;
+import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
  * 荒野冒險核心 RPG 外掛（Folia 26.3）。
  *
- * <p>啟動流程：設定版本遷移 → 讀取並驗證設定與技能樹 → 開啟資料庫 → 建立服務與監聽器。
- * 任何設定錯誤都會停用插件，不會以錯誤數值上線。
+ * <p>啟動流程：設定檔版本遷移（config.yml、skills.yml）→ 讀取並驗證設定與技能樹 → 建立資料庫連線池 →
+ * 資料庫版本處理 → 啟用服務，或進入維護模式。任何設定錯誤都會停用插件，不會以錯誤數值上線。
+ *
+ * <h2>資料庫版本處理（database.migration）</h2>
+ * <ul>
+ *   <li>{@code maintenance: true}：不遷移、不啟用服務，直接進入維護模式（供回退等作業）。</li>
+ *   <li>{@code mode: auto}：升級到最新版本（先備份）並驗證結構；任何失敗都停用插件。</li>
+ *   <li>{@code mode: manual}（預設）：只做檢查。已是最新版且結構驗證通過才啟用服務；有待執行的步驟、
+ *       版本表檢查不通過或結構驗證失敗時進入維護模式，由 /foiladb 處理。</li>
+ * </ul>
+ * 維護模式下 RPG 與經濟功能（監聽器、/foila、EconomyBridge、Vault 提供者、自動存檔）全部停用，
+ * 只有 /foiladb 可用；手動升級到最新版並通過結構驗證後自動啟用服務，不需重啟。
+ *
+ * <p>紀錄與備份都在插件資料夾內：logs/migration.log、logs/config-migration.log、backups/db/、backups/config/。
  */
 public final class FoilaRPG extends JavaPlugin {
 
@@ -38,55 +92,383 @@ public final class FoilaRPG extends JavaPlugin {
     private ProfileService profiles;
     private BossService boss;
     private Settings settings;
+    private EconomyService economy;
+    private ScheduledExecutorService economyRetry;
+    private RpgClass.Registry classes;
+    private SkillTree skills;
+    private WorldInventorySettings worldInventorySettings = WorldInventorySettings.DISABLED;
+    private WorldGroupsRef worldGroups;
+    private WorldInventoryService worldInventories;
+    private BagSettings bagSettings = BagSettings.DISABLED;
+    private BagService bags;
+    private final AtomicBoolean servicesStarted = new AtomicBoolean();
+    private dev.foila.rpg.config.SkillSystemSettings skillSettings = dev.foila.rpg.config.SkillSystemSettings.DEFAULTS;
+    private dev.foila.rpg.skill.SkillService skillService;
+    private dev.foila.rpg.gear.GearSettings gearSettings;
+    private dev.foila.rpg.guild.GuildSettings guildSettings;
+    private dev.foila.rpg.resourcepack.ResourcePackService resourcePacks;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         saveResourceIfMissing("skills.yml");
-        migrateConfigIfNeeded();
+        saveResourceIfMissing("equipment.yml");
+        saveResourceIfMissing("guild.yml");
+        saveResourceIfMissing(dev.foila.rpg.resourcepack.ResourcePackService.FILE);
+        Path data = getDataFolder().toPath();
+        Path logs = data.resolve("logs");
 
         try {
+            new ConfigFileMigrator(data, new FileMigrationLog(logs.resolve("config-migration.log"), getLogger()))
+                    .migrateAll(ConfigFileSpec.all(), "自動（啟動）");
+            reloadConfig();
+
             settings = Settings.load(getConfig(), System.getenv());
-            RpgClass.Registry classes = new RpgClass.Registry(settings.classes());
+            Set<String> currencyIds = settings.economy().currencies().stream().map(CurrencyDef::id)
+                    .collect(Collectors.toSet());
+            worldGroups = WorldGroupsRef.of(WorldGroupsConfig.load(getConfig(), currencyIds));
+            worldInventorySettings = WorldInventoryConfig.load(getConfig(), worldGroups);
+            WorldGroupsCommand groupsCmd = new WorldGroupsCommand(this, worldGroups, currencyIds, getLogger());
+            getCommand("foilagroups").setExecutor(groupsCmd);
+            getCommand("foilagroups").setTabCompleter(groupsCmd);
+            getServer().getPluginManager().registerEvents(groupsCmd, this);
+            groupsCmd.logLoadedWorlds();
+            bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
+            GameModeSwitcherSettings switcherSettings = GameModeSwitcherSettings.load(getConfig());
+            classes = new RpgClass.Registry(settings.classes());
             Set<String> classIds = classes.all().stream().map(RpgClass::id).collect(Collectors.toSet());
-            SkillTree skills = Settings.loadSkills(
-                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds);
+            java.util.Map<String, String> parents = new java.util.HashMap<>();
+            classes.all().stream().filter(RpgClass::advanced).forEach(c -> parents.put(c.id(), c.parentClass()));
+            skills = Settings.loadSkills(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds, parents);
+            List<String> skillProblems = new ArrayList<>(dev.foila.rpg.skill.SkillExecutor.validate(skills));
+            skillSettings = dev.foila.rpg.config.SkillSystemSettings.load(getConfig(), currencyIds, skillProblems);
+            gearSettings = dev.foila.rpg.gear.GearSettings.load(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "equipment.yml")), currencyIds,
+                    m -> org.bukkit.Material.matchMaterial(m) != null, skillProblems);
+            guildSettings = dev.foila.rpg.guild.GuildSettings.load(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "guild.yml")), currencyIds, skillProblems);
+            if (!skillProblems.isEmpty()) {
+                throw new IllegalArgumentException(String.join("；", skillProblems));
+            }
+
+            // F3+F4 切換器權限不碰資料庫，維護模式下也照常運作（管理員處理問題時用得到）
+            GameModeSwitcher.start(this, switcherSettings, getLogger());
+            // 材質包推送也不碰資料庫；設定錯誤只停用推送，不影響其他功能
+            startResourcePacks();
 
             database = new Database(settings.db());
-            database.open();
+            SchemaMigrator migrator = database.migrator();
+            migrator.setLog(new FileMigrationLog(logs.resolve("migration.log"), getLogger()));
+            migrator.setBackupStore(new DbBackupStore(data.resolve("backups").resolve("db")));
 
-            AttributeApplier applier = new AttributeApplier(this);
-            profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
-            boss = new BossService(this, settings.boss(), profiles, applier);
-
-            getServer().getPluginManager().registerEvents(new PlayerListener(profiles, getLogger()), this);
-            getServer().getPluginManager().registerEvents(new CombatListener(boss, profiles, settings), this);
-
-            FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap());
-            getCommand("foila").setExecutor(cmd);
-            getCommand("foila").setTabCompleter(cmd);
-
-            long period = settings.autosaveSeconds() * 20L;
-            Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> profiles.saveAll(), period, period);
-
-            // 重新載入（/reload）時，線上玩家需要立即載入資料
-            for (Player p : Bukkit.getOnlinePlayers()) {
-                profiles.load(p.getUniqueId(), p.getName())
-                        .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
-                        .exceptionally(ex -> {
-                            getLogger().log(java.util.logging.Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
-                            return null;
-                        });
+            DbCommand dbCmd = new DbCommand(database, getLogger(), servicesStarted::get, this::requestStartServices);
+            getCommand("foiladb").setExecutor(dbCmd);
+            getCommand("foiladb").setTabCompleter(dbCmd);
+            getCommand("foila").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("FoilaRPG 維護模式中（資料庫需要遷移或正在維護），請聯絡管理員。",
+                        NamedTextColor.RED));
+                return true;
+            });
+            getCommand("foilabag").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("提袋功能未啟用，或 FoilaRPG 在維護模式中。", NamedTextColor.RED));
+                return true;
+            });
+            for (String name : List.of("foilagear", "foilaguild")) {
+                getCommand(name).setExecutor((sender, cmd, label, args) -> {
+                    sender.sendMessage(Component.text("FoilaRPG 維護模式中，請稍後再試。", NamedTextColor.RED));
+                    return true;
+                });
             }
-            getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能");
+            for (String name : List.of("foilapay", "foilamoney")) {
+                getCommand(name).setExecutor((sender, cmd, label, args) -> {
+                    sender.sendMessage(Component.text("經濟功能在維護中，請稍後再試。", NamedTextColor.RED));
+                    return true;
+                });
+            }
+            EcoCommand ecoCmd = new EcoCommand(database, () -> economy, settings.economy(),
+                    new CmiSource(settings.economy().cmiImport(), getServer().getWorldContainer().toPath().toAbsolutePath(),
+                            System.getenv()),
+                    data.resolve("backups").resolve("economy"), getLogger());
+            getCommand("foilaeco").setExecutor(ecoCmd);
+            getCommand("foilaeco").setTabCompleter(ecoCmd);
+            getServer().getPluginManager().registerEvents(ecoCmd, this);
+
+            Settings.MigrationSettings mig = settings.migration();
+            if (mig.maintenance()) {
+                enterMaintenance(List.of("config.yml 的 database.migration.maintenance 為 true"));
+                return;
+            }
+            if (mig.mode() == Settings.MigrationMode.AUTO) {
+                database.open();
+                startServices();
+                return;
+            }
+            SchemaMigrator.StartupCheck check = database.run(conn -> migrator.startupCheck(conn, "手動模式（啟動檢查）"))
+                    .get(30, TimeUnit.SECONDS);
+            if (check.ready()) {
+                startServices();
+                return;
+            }
+            List<String> reasons = new ArrayList<>();
+            SchemaMigrator.Status s = check.status();
+            s.problems().forEach(p -> reasons.add("版本表檢查不通過：" + p));
+            if (s.problems().isEmpty() && !s.pending().isEmpty()) {
+                reasons.add("資料庫 v" + s.current() + "，有 " + s.pending().size() + " 個待執行的步驟："
+                        + String.join("、", s.pending().stream().map(Migration::toString).toList()));
+            }
+            if (check.verifyProblems() != null) {
+                check.verifyProblems().forEach(p -> reasons.add("結構驗證失敗：" + p));
+            }
+            enterMaintenance(reasons);
         } catch (Exception ex) {
-            getLogger().severe("FoilaRPG 啟動失敗，插件已停用：" + ex.getMessage());
+            Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+            getLogger().severe("FoilaRPG 啟動失敗，插件已停用：" + cause.getMessage());
             getServer().getPluginManager().disablePlugin(this);
         }
     }
 
+    /** 材質包推送（resourcepack.yml，預設關閉）。見 {@link dev.foila.rpg.resourcepack.ResourcePackService}。 */
+    private void startResourcePacks() {
+        try {
+            resourcePacks = dev.foila.rpg.resourcepack.ResourcePackService.start(this, getLogger());
+            dev.foila.rpg.resourcepack.PackCommand packCmd = new dev.foila.rpg.resourcepack.PackCommand(resourcePacks);
+            getCommand("foilapack").setExecutor(packCmd);
+            getCommand("foilapack").setTabCompleter(packCmd);
+        } catch (RuntimeException ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "材質包推送啟動失敗（其他功能不受影響）", ex);
+        }
+    }
+
+    private void enterMaintenance(List<String> reasons) {
+        getLogger().severe("FoilaRPG 進入維護模式：RPG 與經濟功能停用，只有 /foiladb 可用。原因：");
+        reasons.forEach(r -> getLogger().severe("  - " + r));
+        getLogger().severe("請用 /foiladb status 查看、/foiladb migrate --dry-run 預覽、/foiladb migrate 執行；"
+                + "紀錄見 " + getDataFolder().toPath().resolve("logs").resolve("migration.log"));
+    }
+
+    /** 由 /foiladb 在升到最新版並通過結構驗證後呼叫（任何執行緒）。maintenance 設定為 true 時不啟用。 */
+    private void requestStartServices() {
+        if (settings.migration().maintenance()) {
+            getLogger().info("資料庫已是最新版本，但 database.migration.maintenance 為 true，維持維護模式（改回 false 後重啟）");
+            return;
+        }
+        Bukkit.getGlobalRegionScheduler().execute(this, () -> {
+            try {
+                startServices();
+            } catch (RuntimeException ex) {
+                getLogger().log(java.util.logging.Level.SEVERE, "啟用 RPG 與經濟服務失敗", ex);
+            }
+        });
+    }
+
+    /** 建立服務與監聽器。只會執行一次；在啟動時或全域區域執行緒上呼叫。 */
+    private void startServices() {
+        if (!servicesStarted.compareAndSet(false, true)) {
+            return;
+        }
+        economyRetry = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "FoilaRPG-Economy-Retry");
+            t.setDaemon(true);
+            return t;
+        });
+        Settings.EconomySettings ecoSettings = settings.economy();
+        WorldGroupCurrencyResolver currencyResolver = new WorldGroupCurrencyResolver(w -> worldGroups.get().walletOf(w),
+                ecoSettings.currencies().stream().map(CurrencyDef::id).collect(Collectors.toSet()),
+                ecoSettings.defaultCurrency(),
+                id -> java.util.Optional.ofNullable(Bukkit.getPlayer(id)).map(p -> p.getWorld().getName()),
+                id -> {
+                    // 離線玩家：存檔裡的最後位置（Paper API；世界已卸載時當作沒有）
+                    org.bukkit.Location loc = Bukkit.getOfflinePlayer(id).getLocation();
+                    return loc == null || !loc.isWorldLoaded() ? java.util.Optional.empty()
+                            : java.util.Optional.of(loc.getWorld().getName());
+                });
+        economy = new EconomyService(new EconomyRepository(database), economyRetry,
+                EconomyService.DEFAULT_RETRY_MS, ecoSettings.currencies(), currencyResolver, getLogger());
+        logCurrencies(ecoSettings);
+        getServer().getServicesManager().register(EconomyBridge.class, economy, this, ServicePriority.Normal);
+        registerVaultEconomy();
+
+        AttributeApplier applier = new AttributeApplier(this);
+        profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
+        boss = new BossService(this, settings.boss(), profiles, applier);
+
+        getServer().getPluginManager().registerEvents(
+                new PlayerListener(profiles, economy, getLogger(), currencyResolver::remember), this);
+        PayCommand pay = new PayCommand(this, economy, ecoSettings.payMinCents());
+        for (String name : List.of("foilapay", "foilamoney")) {
+            getCommand(name).setExecutor(pay);
+            getCommand(name).setTabCompleter(pay);
+        }
+        // EliteMobs 傷害整合（方案 C）：有安裝 EliteMobs 時，玩家與精英怪之間的傷害改由橋接結算
+        java.util.Optional<EliteMobsDamageBridge> eliteBridge =
+                EliteMobsDamageBridge.register(this, profiles, settings.elitemobs(), getLogger());
+        // MythicMobs 傷害整合：MythicMobs 算好基礎傷害，核心做最後結算
+        java.util.Optional<MythicMobsDamageBridge> mythicBridge =
+                MythicMobsDamageBridge.register(this, profiles, settings.mythicmobs(), getLogger());
+        java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent> handledElsewhere = e -> false;
+        if (eliteBridge.isPresent()) {
+            handledElsewhere = handledElsewhere.or(eliteBridge.get()::involvesElite);
+        }
+        if (mythicBridge.isPresent()) {
+            handledElsewhere = handledElsewhere.or(mythicBridge.get()::involvesMythicMob);
+        }
+        getServer().getPluginManager().registerEvents(
+                new CombatListener(boss, profiles, settings, handledElsewhere), this);
+
+        startWorldInventories();
+        startBags();
+
+        skillService = new dev.foila.rpg.skill.SkillService(this, profiles, skillSettings,
+                w -> worldGroups.get().inventoryGroupOf(w), getLogger());
+        skillService.setExecutor(new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger()));
+        dev.foila.rpg.gear.EquipmentService equipment = new dev.foila.rpg.gear.EquipmentService(gearSettings,
+                new dev.foila.rpg.gear.GearItems(this), profiles);
+        profiles.setExtraModifiers(id -> {
+            List<dev.foila.rpg.core.StatModifier> buffs = skillService.buffModifiers(id);
+            List<dev.foila.rpg.core.StatModifier> gear = equipment.modifiers(id);
+            if (buffs.isEmpty()) {
+                return gear;
+            }
+            List<dev.foila.rpg.core.StatModifier> all = new ArrayList<>(gear);
+            all.addAll(buffs);
+            return all;
+        });
+        skillService.addTickHook(equipment::check);
+        getServer().getPluginManager().registerEvents(new dev.foila.rpg.gear.GearListener(this, equipment), this);
+        dev.foila.rpg.gear.GearCommand gearCmd = new dev.foila.rpg.gear.GearCommand(this, equipment, economy, getLogger());
+        getCommand("foilagear").setExecutor(gearCmd);
+        getCommand("foilagear").setTabCompleter(gearCmd);
+        startGuilds();
+        profiles.setOnRecompute(skillService::onStatsChanged);
+        getServer().getPluginManager().registerEvents(new dev.foila.rpg.skill.SkillListener(skillService), this);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            skillService.onJoin(p);
+        }
+
+        FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap(), skillService, economy);
+        cmd.setMenu(new dev.foila.rpg.skill.SkillTreeMenu(dev.foila.editor.Editors.install(this), profiles));
+        getCommand("foila").setExecutor(cmd);
+        getCommand("foila").setTabCompleter(cmd);
+
+        long period = settings.autosaveSeconds() * 20L;
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> profiles.saveAll(), period, period);
+
+        // 重新載入（/reload）或維護模式結束時，線上玩家需要立即載入資料
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            profiles.load(p.getUniqueId(), p.getName())
+                    .thenAccept(loaded -> loaded.ifPresent(profile -> profiles.applyAttributes(p)))
+                    .exceptionally(ex -> {
+                        getLogger().log(java.util.logging.Level.SEVERE, "載入玩家 " + p.getName() + " 的資料失敗", ex);
+                        return null;
+                    });
+            economy.load(p.getUniqueId());
+        }
+        getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
+                + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
+    }
+
+    /** 公會基礎（guild.yml）。啟動時把全部公會載入記憶體；之後的變更走 GuildService 的單一寫入路徑。 */
+    private void startGuilds() {
+        if (!guildSettings.enabled()) {
+            getCommand("foilaguild").setExecutor((sender, cmd, label, args) -> {
+                sender.sendMessage(Component.text("公會功能未啟用（guild.yml 的 enabled）", NamedTextColor.RED));
+                return true;
+            });
+            return;
+        }
+        dev.foila.rpg.guild.GuildService guilds = new dev.foila.rpg.guild.GuildService(
+                new dev.foila.rpg.guild.GuildRepository(database), guildSettings, economy, getLogger(),
+                (uuid, text) -> {
+                    Player p = Bukkit.getPlayer(uuid);
+                    if (p != null) {
+                        p.getScheduler().run(this, t -> p.sendMessage(Component.text(text, NamedTextColor.AQUA)), null);
+                    }
+                });
+        try {
+            guilds.loadAll();
+        } catch (Exception ex) {
+            getLogger().log(java.util.logging.Level.SEVERE, "載入公會失敗，公會指令停用", ex);
+            return;
+        }
+        dev.foila.rpg.guild.GuildCommand cmd = new dev.foila.rpg.guild.GuildCommand(this, guilds);
+        getCommand("foilaguild").setExecutor(cmd);
+        getCommand("foilaguild").setTabCompleter(cmd);
+    }
+
+    /** 依世界分割背包（world-inventories.enabled）。玩家存檔與資料庫的一致性見 {@link WorldInventoryService}。 */
+    private void startWorldInventories() {
+        if (!worldInventorySettings.enabled()) {
+            getLogger().info("依世界分割背包未啟用（world-inventories.enabled: false）");
+            return;
+        }
+        worldInventories = new WorldInventoryService(worldInventorySettings, new WorldInventoryRepository(database),
+                getLogger(), System::currentTimeMillis);
+        WorldInventoryListener listener = new WorldInventoryListener(this, worldInventories, getLogger());
+        getServer().getPluginManager().registerEvents(listener, this);
+        int every = worldInventorySettings.safetyCheckSeconds();
+        if (every > 0) {
+            Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, t -> {
+                for (Player p : Bukkit.getOnlinePlayers()) {
+                    worldInventories.check(listener.wrap(p));
+                }
+            }, every * 20L, every * 20L);
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            worldInventories.onJoin(listener.wrap(p));
+        }
+        org.bukkit.plugin.Plugin wm = getServer().getPluginManager().getPlugin("WorldManager");
+        if (wm != null && wm.getConfig().getBoolean("enable-linked-inventory", false)) {
+            getLogger().severe("WorldManager 的 enable-linked-inventory 也是開啟的：兩邊會重複切換背包，"
+                    + "請關閉其中一個（建議關閉 WorldManager 的）");
+        }
+        getLogger().info("依世界分割背包已啟用：預設群組 " + worldInventorySettings.defaultGroup()
+                + "，分開項目 " + worldInventorySettings.separate());
+    }
+
+    /** 提袋（bags.enabled）。防複製與當機一致性見 {@link BagService}。 */
+    private void startBags() {
+        if (!bagSettings.enabled()) {
+            getLogger().info("提袋未啟用（bags.enabled: false）");
+            return;
+        }
+        BagRepository repo = new BagRepository(database);
+        BagItems items = new BagItems(this);
+        BagAuditLog audit = new BagAuditLog(getDataFolder().toPath().resolve("logs").resolve("bag-admin.log"),
+                getLogger());
+        bags = new BagService(bagSettings, worldInventorySettings, repo, getLogger(), System::currentTimeMillis, audit);
+        BagListener listener = new BagListener(this, bags, items);
+        getServer().getPluginManager().registerEvents(listener, this);
+        BagCommand cmd = new BagCommand(this, bags, repo, items, getLogger(), audit, listener::wrap);
+        getCommand("foilabag").setExecutor(cmd);
+        getCommand("foilabag").setTabCompleter(cmd);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            bags.onJoin(listener.wrap(p));
+        }
+        getLogger().info("提袋已啟用：" + bagSettings.types().size() + " 種");
+    }
+
     @Override
     public void onDisable() {
+        if (resourcePacks != null) {
+            resourcePacks.shutdown();
+        }
+        if (bags != null) {
+            // 開著的提袋：最新內容已記在玩家存檔（PDC），關服時原版會寫入；下次登入補寫資料庫並解鎖
+            try {
+                bags.drain().get(10, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                getLogger().warning("關閉時提袋仍有寫入未完成，內容在玩家存檔中，下次登入補寫：" + ex.getMessage());
+            }
+        }
+        if (worldInventories != null) {
+            try {
+                // 待寫入副本都在玩家存檔裡；這裡只是盡量把排隊中的資料庫寫入做完
+                worldInventories.drain().get(10, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                getLogger().warning("關閉時背包快照仍有寫入未完成，玩家下次登入時會補寫：" + ex.getMessage());
+            }
+        }
         if (profiles != null) {
             Bukkit.getGlobalRegionScheduler().cancelTasks(this);
             try {
@@ -100,45 +482,54 @@ public final class FoilaRPG extends JavaPlugin {
         if (boss != null) {
             boss.shutdown();
         }
+        if (skillService != null) {
+            skillService.shutdown();
+        }
+        if (economy != null) {
+            try {
+                economy.flushAll().get(20, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                getLogger().severe("關閉時經濟交易未能全部寫入，請檢查資料庫：" + ex.getMessage());
+            }
+        }
+        if (economyRetry != null) {
+            economyRetry.shutdownNow();
+        }
         if (database != null) {
             database.close();
         }
+    }
+
+    private void logCurrencies(Settings.EconomySettings e) {
+        StringBuilder sb = new StringBuilder("經濟貨幣（依世界群組分開、不能互換）：");
+        for (CurrencyDef c : e.currencies()) {
+            sb.append(c.id()).append("=").append(c.singular()).append(c.id().equals(e.defaultCurrency()) ? "（預設）" : "").append("，");
+        }
+        getLogger().info(sb.substring(0, sb.length() - 1));
+    }
+
+    /**
+     * 向 Vault 註冊經濟提供者。沒有安裝 Vault 或設定關閉時略過，
+     * 不影響 {@link EconomyBridge} 的服務註冊。
+     */
+    private void registerVaultEconomy() {
+        Settings.EconomySettings e = settings.economy();
+        if (!e.registerVault()) {
+            getLogger().info("已關閉 Vault 經濟註冊（economy.register-vault: false）");
+            return;
+        }
+        if (getServer().getPluginManager().getPlugin("Vault") == null) {
+            getLogger().info("未偵測到 Vault，不註冊 Vault 經濟提供者");
+            return;
+        }
+        VaultEconomyProvider provider = new VaultEconomyProvider(economy, e.defaultCurrencyDef());
+        getServer().getServicesManager().register(Economy.class, provider, this, e.vaultPriority());
+        getLogger().info("已向 Vault 註冊經濟提供者，優先級 " + e.vaultPriority());
     }
 
     private void saveResourceIfMissing(String name) {
         if (!new File(getDataFolder(), name).exists()) {
             saveResource(name, false);
         }
-    }
-
-    /**
-     * 設定檔版本遷移：版本低於目前版本時，先把舊檔備份為 config.yml.bak-版本-時間，
-     * 再補上新版本新增的預設鍵（既有數值保留）。
-     */
-    private void migrateConfigIfNeeded() {
-        int current = getConfig().getInt("config-version", 1);
-        if (current >= Settings.CONFIG_VERSION) {
-            return;
-        }
-        File cfgFile = new File(getDataFolder(), "config.yml");
-        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        File backup = new File(getDataFolder(), "config.yml.bak-v" + current + "-" + stamp);
-        try {
-            Files.copy(cfgFile.toPath(), backup.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
-        } catch (IOException ex) {
-            getLogger().warning("無法備份舊設定檔：" + ex.getMessage());
-        }
-        try (var in = getResource("config.yml")) {
-            if (in != null) {
-                getConfig().setDefaults(YamlConfiguration.loadConfiguration(
-                        new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)));
-            }
-        } catch (IOException ex) {
-            getLogger().warning("無法讀取內建預設設定：" + ex.getMessage());
-        }
-        getConfig().options().copyDefaults(true);
-        getConfig().set("config-version", Settings.CONFIG_VERSION);
-        saveConfig();
-        getLogger().info("設定檔已從 v" + current + " 遷移到 v" + Settings.CONFIG_VERSION + "，舊檔備份於 " + backup.getName());
     }
 }

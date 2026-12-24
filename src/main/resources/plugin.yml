@@ -3,12 +3,50 @@ version: 0.1.0-mvp
 main: dev.foila.rpg.FoilaRPG
 api-version: '1.21'
 folia-supported: true
-description: 荒野冒險核心 RPG：六大基礎屬性、職業、技能樹、Boss 與壓測。
+softdepend: [Vault, EliteMobs, MythicMobs, WorldManager, LuckPerms]
+description: 荒野冒險核心 RPG：六大基礎屬性、四職業與進階、技能樹與主動技能、Boss 與壓測。
 author: Laifu
 commands:
   foila:
-    description: FoilaRPG 指令（status、class、attr、skills、unlock、boss、bench）
-    usage: /foila <status|class|attr|skills|unlock|boss|bench>
+    description: FoilaRPG 指令（status、class、advance、attr、skills、unlock、bind、mode、boss、bench）
+    usage: /foila <status|class|advance|attr|skills [reset]|unlock|bind|mode|boss|bench>
+    permission: foila.use
+  foiladb:
+    description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
+    usage: /foiladb <status|list|verify|backups|migrate|rollback>
+    permission: foila.admin.db
+  foilabag:
+    description: 提袋管理（give、info、unlock）
+    usage: /foilabag <give|info|unlock>
+    permission: foila.admin.bag
+  foilapay:
+    description: 轉帳給同一種貨幣世界裡的線上玩家（不同世界的貨幣不能互轉）
+    usage: /foilapay <玩家> <金額>
+    permission: foila.pay
+  foilamoney:
+    description: 查看自己每種貨幣的餘額
+    usage: /foilamoney
+    permission: foila.use
+  foilaeco:
+    description: 經濟管理（balance、give、take、import-cmi）
+    usage: /foilaeco <balance|give|take|import-cmi>
+    permission: foila.admin.eco
+  foilagroups:
+    description: 世界分組（背包群組、錢包）：列出、檢查、重新載入
+    usage: /foilagroups [list|check <世界>|reload]
+    permission: foila.admin.groups
+  foilagear:
+    description: 裝備：查看、強化、修理手上的裝備；管理員發裝備
+    usage: /foilagear <info|enhance [confirm]|repair [confirm]|list|give <玩家> <樣板> [稀有度|random]>
+    permission: foila.use
+  foilaguild:
+    aliases: [fg]
+    description: 公會：建立、邀請、加入、離開、階級、資金
+    usage: /foilaguild <create|info|invite|accept|leave|kick|rank|perm|deposit|withdraw|upgrade|disband|ledger>
+    permission: foila.use
+  foilapack:
+    description: 材質包：重新下載（get）、推送後回到原位置（back）；管理員查看狀態、重讀清單、切換下載來源、推送
+    usage: /foilapack <get|back|status|reload|source [auto|auto-backup|primary|backup] [push]|push <all|玩家>>
     permission: foila.use
 permissions:
   foila.use:
@@ -16,4 +54,31 @@ permissions:
     default: true
   foila.admin:
     description: Boss 與壓測等管理指令
+    default: op
+  foila.admin.db:
+    description: 資料庫遷移、回退與備份查詢
+    default: op
+  foila.admin.bag:
+    description: 發提袋、查提袋、強制解鎖
+    default: op
+  foila.client.gamemodeswitcher:
+    description: 讓遊戲端開啟 F3+F4 遊戲模式切換器（只改遊戲端看到的 OP 等級；真的切換仍需要 minecraft.command.gamemode）
+    default: false
+  foila.pay:
+    description: 使用 /foilapay 轉帳
+    default: true
+  foila.admin.eco:
+    description: 經濟管理：查餘額、入帳出帳、CMI 餘額匯入
+    default: op
+  foila.admin.groups:
+    description: 查看與重新載入世界分組（背包群組、錢包）
+    default: op
+  foila.admin.gear:
+    description: 發裝備（/foilagear give）
+    default: op
+  foila.admin.guild:
+    description: 公會管理（強制解散、查看任何公會的流水帳）
+    default: op
+  foila.admin.pack:
+    description: 材質包管理（status、reload、source、push）
     default: op

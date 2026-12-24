@@ -1,0 +1,28 @@
+# 公會（設計文件「公會」：成員、五階級與權限、公會資金；領地與公會戰之後再做）。修改後重新啟動生效。
+# 指令：/foilaguild（/fg）create|info|invite|accept|leave|kick|rank|leader|perm|deposit|withdraw|upgrade|disband|ledger
+# 啟用前資料庫要升到 v8（/foiladb migrate）。
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+enabled: true
+# 公會資金與建立費用用哪一種貨幣（economy.currencies）
+currency: rpg
+# 建立公會的費用（貨幣回收）
+create-cost: 1000
+# 公會等級 1 到 max-level；人數上限 = base + per-level × (等級 - 1)
+max-level: 10
+members:
+  base: 20
+  per-level: 5
+# 升到 2、3 … max-level 級：costs 花公會資金，contribution 是成員貢獻總和要達到的數字（不會扣掉）
+upgrade:
+  costs:        [5000, 10000, 20000, 35000, 55000, 80000, 110000, 150000, 200000]
+  contribution: [2000, 6000, 15000, 30000, 50000, 80000, 120000, 170000, 240000]
+# 存入 1 元公會資金得到的貢獻點
+contribution-per-coin: 1.0
+# 每人每天最多從公會提多少（防捲款）；會長不受限，沒列的階級不能提（另外要有「提款」權限）
+daily-withdraw-limit:
+  vice: 20000
+  officer: 5000
+# 邀請有效秒數
+invite-seconds: 120

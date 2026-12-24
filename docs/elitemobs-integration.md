@@ -153,3 +153,13 @@ finalDamage     = min(finalDamage, capHealth - 1)
 
 - 公開文件與原始碼頁面：見第 2 節列出的 URL。
 - 未驗證：`PlayerDamagedByEliteMobEvent.setDamage` 是否存在；`EliteDamageEvent` 的可取消性；自然精英等級的生成公式；Folia 相容性；最低伺服器版本（文件未標示）。
+
+## 10. 方案 C 實作（2026-12-22，分支 `claude/b5-damage`）
+
+- `listener/EliteMobsDamageBridge`：有安裝並啟用 EliteMobs 時，在兩個事件的 `HIGHEST` 階段寫入核心的最終傷害（EliteMobs 自己的技能仍可在較早階段取消事件）。以類別名稱從 EliteMobs 的 class loader 載入，沒有編譯期依賴；版本不相容或執行時出錯會記錄並自動停用，戰鬥改回 EliteMobs 原本的算法。
+- 玩家 → 精英怪：基礎 = Bukkit 事件的原始 BASE 傷害（原版武器傷害），經 `Combat.resolve`（命中、暴擊、增傷）後乘 `elitemobs.damage-to-elite-multiplier`；未命中則取消事件。技能等自訂傷害（`isCustomDamage`）與沒有 Bukkit 事件的模擬傷害維持 EliteMobs 的數字。
+- 精英怪 → 玩家：基礎依 `elitemobs.elite-to-player-base`：`vanilla`（預設，怪物原版攻擊力，等級不影響）或 `elitemobs`（EliteMobs 公式結果）。之後套用迴避、怪物暴擊、玩家減傷；`vanilla` 時舉盾減免 `blocking-reduction`（預設 0.8）；再以原版護甲公式補算護甲（EliteMobs 會把原版護甲歸零，而核心 DEF 寫在原版護甲值）；最後乘 `damage-to-player-multiplier`。
+- `CombatListener` 略過任一方是精英怪的傷害（含精英怪的投射物與喚魔者尖牙），避免重複結算。
+- 設定檔升到 v7（`ConfigV7EliteMobsBridge`）。`plugin.yml` 的 softdepend 加上 EliteMobs，確保 EliteMobs 先啟用。
+- EliteMobs 端的係數（`damageToEliteMobMultiplierV2`、`damageToPlayerMultiplierV2`、normalized、scaled）預設已是 1.0；`useScaledCombatForNaturalElites` 與 `useRecommendedHealthScaling` 的取捨屬平衡調整，列在實機測試步驟裡。
+- 尚未在實機驗證：精英怪血量與原版武器傷害的比例、附魔保護（EliteMobs 也會把它歸零，目前未補算）、EliteMobs 自己的武器技能加成會被核心結果取代。

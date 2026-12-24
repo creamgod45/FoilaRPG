@@ -1,7 +1,9 @@
 package dev.foila.rpg.core;
 
 import java.util.EnumMap;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -29,8 +31,13 @@ public final class PlayerProfile {
             int attributePoints,
             Map<PrimaryAttribute, Integer> allocated,
             Set<String> unlocked,
-            long revision
+            long revision,
+            List<String> loadout,
+            int skillResets
     ) {
+        /** 技能列格數（技能模式下的快捷欄 1 到 4）。 */
+        public static final int LOADOUT_SLOTS = 4;
+
         public Snapshot {
             Objects.requireNonNull(uuid, "uuid");
             name = name == null ? "" : name;
@@ -39,6 +46,16 @@ public final class PlayerProfile {
             if (revision < 0) {
                 throw new IllegalArgumentException("revision 不可為負數");
             }
+            loadout = normalizeLoadout(loadout);
+            skillResets = Math.max(0, skillResets);
+        }
+
+        /** 沒有技能列與重置次數的舊寫法。 */
+        public Snapshot(UUID uuid, String name, String classId, int level, long xp, int skillPoints,
+                        int attributePoints, Map<PrimaryAttribute, Integer> allocated, Set<String> unlocked,
+                        long revision) {
+            this(uuid, name, classId, level, xp, skillPoints, attributePoints, allocated, unlocked, revision,
+                    List.of(), 0);
         }
 
         /** 不含資料版本的快照（revision 0），供推算與測試使用。 */
@@ -58,6 +75,18 @@ public final class PlayerProfile {
     private final Map<PrimaryAttribute, Integer> allocated = new EnumMap<>(PrimaryAttribute.class);
     private final Set<String> unlocked;
     private long revision;
+    private final List<String> loadout;
+    private int skillResets;
+
+    /** 技能列固定 {@link Snapshot#LOADOUT_SLOTS} 格，空格是 ""。 */
+    static List<String> normalizeLoadout(List<String> raw) {
+        List<String> out = new ArrayList<>(Snapshot.LOADOUT_SLOTS);
+        for (int i = 0; i < Snapshot.LOADOUT_SLOTS; i++) {
+            String v = raw != null && i < raw.size() && raw.get(i) != null ? raw.get(i).trim() : "";
+            out.add(v);
+        }
+        return List.copyOf(out);
+    }
 
     public PlayerProfile(UUID uuid, String name) {
         this(new Snapshot(uuid, name, null, 1, 0L, 0, 0, Map.of(), Set.of()));
@@ -74,6 +103,8 @@ public final class PlayerProfile {
         this.allocated.putAll(s.allocated());
         this.unlocked = new HashSet<>(s.unlocked());
         this.revision = s.revision();
+        this.loadout = new ArrayList<>(s.loadout());
+        this.skillResets = s.skillResets();
     }
 
     public UUID uuid() {
@@ -82,7 +113,7 @@ public final class PlayerProfile {
 
     public synchronized Snapshot snapshot() {
         return new Snapshot(uuid, name, classId, level, xp, skillPoints, attributePoints,
-                Map.copyOf(allocated), Set.copyOf(unlocked), revision);
+                Map.copyOf(allocated), Set.copyOf(unlocked), revision, List.copyOf(loadout), skillResets);
     }
 
     /** 目前的資料版本。 */
@@ -142,14 +173,86 @@ public final class PlayerProfile {
     }
 
     public synchronized SkillTree.UnlockResult unlock(SkillTree tree, String skillId) {
+        return unlock(tree, skillId, classId == null ? Set.of() : Set.of(classId));
+    }
+
+    /** 學技能。{@code lineage} 是玩家職業與來源職業（進階職業可學來源職業的技能）。 */
+    public synchronized SkillTree.UnlockResult unlock(SkillTree tree, String skillId, Set<String> lineage) {
         SkillTree.Skill skill = tree.find(skillId).orElse(null);
-        SkillTree.UnlockResult result = tree.check(skill, classId, unlocked, skillPoints);
+        SkillTree.UnlockResult result = tree.check(skill, lineage, level, unlocked, skillPoints);
         if (result == SkillTree.UnlockResult.OK) {
             unlocked.add(skill.id());
             skillPoints -= skill.cost();
             revision++;
         }
         return result;
+    }
+
+    /** 轉職結果。 */
+    public enum AdvanceResult { OK, NOT_ADVANCED_CLASS, WRONG_SOURCE_CLASS, LEVEL_TOO_LOW }
+
+    /** 30 級進階：目前職業必須是 target 的來源職業，等級達到 target 的 advance-level。技能與點數保留。 */
+    public synchronized AdvanceResult advance(RpgClass target) {
+        if (target == null || target.parentClass() == null) {
+            return AdvanceResult.NOT_ADVANCED_CLASS;
+        }
+        if (!target.parentClass().equals(classId)) {
+            return AdvanceResult.WRONG_SOURCE_CLASS;
+        }
+        if (level < target.advanceLevel()) {
+            return AdvanceResult.LEVEL_TOO_LOW;
+        }
+        classId = target.id();
+        revision++;
+        return AdvanceResult.OK;
+    }
+
+    /** 把技能放進技能列的某一格（0 起算）；skillId 為空字串表示清空。呼叫端負責檢查技能可施放且已學會。 */
+    public synchronized boolean bind(int slot, String skillId) {
+        if (slot < 0 || slot >= Snapshot.LOADOUT_SLOTS) {
+            return false;
+        }
+        String id = skillId == null ? "" : skillId;
+        if (!id.isEmpty() && !unlocked.contains(id)) {
+            return false;
+        }
+        // 同一個技能只放一格
+        for (int i = 0; i < loadout.size(); i++) {
+            if (!id.isEmpty() && id.equals(loadout.get(i))) {
+                loadout.set(i, "");
+            }
+        }
+        loadout.set(slot, id);
+        revision++;
+        return true;
+    }
+
+    public synchronized List<String> loadout() {
+        return List.copyOf(loadout);
+    }
+
+    public synchronized int skillResets() {
+        return skillResets;
+    }
+
+    public synchronized Set<String> unlocked() {
+        return Set.copyOf(unlocked);
+    }
+
+    /**
+     * 重置技能樹：已學會的技能全部忘掉、技能點退回、技能列清空，重置次數 + 1。
+     * 回傳退回的點數。費用由呼叫端先扣（價格依 {@link #skillResets()} 計算）。
+     */
+    public synchronized int resetSkills(SkillTree tree) {
+        int refund = tree.pointsSpent(unlocked);
+        unlocked.clear();
+        skillPoints += refund;
+        for (int i = 0; i < loadout.size(); i++) {
+            loadout.set(i, "");
+        }
+        skillResets++;
+        revision++;
+        return refund;
     }
 
     public synchronized String classId() {

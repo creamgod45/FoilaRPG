@@ -3,6 +3,7 @@ package dev.foila.rpg.listener;
 import dev.foila.rpg.boss.BossService;
 import dev.foila.rpg.config.Settings;
 import dev.foila.rpg.core.Combat;
+import dev.foila.rpg.core.DamageKind;
 import dev.foila.rpg.core.Formulas;
 import dev.foila.rpg.core.StatCalculator;
 import dev.foila.rpg.service.ProfileService;
@@ -16,6 +17,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Predicate;
 
 /**
  * 戰鬥事件。
@@ -23,17 +25,30 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>傷害由 {@link Combat#resolve} 結算：命中判定（命中 vs 迴避）、暴擊、增傷與減傷。
  * 物防由 Minecraft 原生護甲處理（DEF 已寫入護甲基礎值），不在這裡重複計算。
  * 怪物（非玩家）使用設定檔中的預設數值。
+ *
+ * <p>處理方式由 {@link Combat#plan} 決定：怪打怪不介入；爆炸、魔法等非攻擊傷害不擲迴避與暴擊，
+ * 打到玩家時只套用減傷。
  */
 public final class CombatListener implements Listener {
 
     private final BossService boss;
     private final ProfileService profiles;
     private final Settings settings;
+    private final Predicate<EntityDamageByEntityEvent> handledElsewhere;
 
     public CombatListener(BossService boss, ProfileService profiles, Settings settings) {
+        this(boss, profiles, settings, e -> false);
+    }
+
+    /**
+     * @param handledElsewhere 由其他整合結算的傷害（例如 EliteMobs 精英怪），這裡不再重複結算
+     */
+    public CombatListener(BossService boss, ProfileService profiles, Settings settings,
+                          Predicate<EntityDamageByEntityEvent> handledElsewhere) {
         this.boss = boss;
         this.profiles = profiles;
         this.settings = settings;
+        this.handledElsewhere = handledElsewhere;
     }
 
     /** 結算傷害（只在此處寫入 setDamage；Boss 的傷害記錄在 MONITOR 階段另行處理）。 */
@@ -42,18 +57,35 @@ public final class CombatListener implements Listener {
         if (!(event.getEntity() instanceof LivingEntity victim)) {
             return;
         }
+        java.util.OptionalDouble skill = dev.foila.rpg.skill.SkillDamage.current();
+        if (skill.isPresent()) {
+            // 技能傷害已在施法時用核心公式結算（命中、暴擊、增減傷），這裡只寫回，不重擲
+            event.setDamage(skill.getAsDouble());
+            return;
+        }
         Formulas formulas = profiles.formulas();
         Formulas.CombatRules rules = formulas.combat();
 
         Player attackerPlayer = attackingPlayer(event);
-        Combat.Actor attacker = attackerPlayer == null ? Combat.Actor.mob(rules)
-                : profiles.derived(attackerPlayer.getUniqueId()).map(Combat.Actor::of)
-                .orElse(Combat.Actor.of(StatCalculator.empty(formulas)));
+        DamageKind kind = DamageKind.fromCause(event.getCause().name());
+        Combat.Plan plan = Combat.plan(attackerPlayer != null, victim instanceof Player, kind);
+        if (plan == Combat.Plan.VANILLA || handledElsewhere.test(event)) {
+            return;
+        }
 
         Combat.Actor defender = victim instanceof Player p
                 ? profiles.derived(p.getUniqueId()).map(Combat.Actor::of)
                 .orElse(Combat.Actor.of(StatCalculator.empty(formulas)))
                 : Combat.Actor.mob(rules);
+
+        if (plan == Combat.Plan.REDUCTION_ONLY) {
+            event.setDamage(Combat.reduceOnly(defender, event.getDamage()));
+            return;
+        }
+
+        Combat.Actor attacker = attackerPlayer == null ? Combat.Actor.mob(rules)
+                : profiles.derived(attackerPlayer.getUniqueId()).map(Combat.Actor::of)
+                .orElse(Combat.Actor.of(StatCalculator.empty(formulas)));
 
         boolean ranged = event.getDamager() instanceof Projectile;
         ThreadLocalRandom rnd = ThreadLocalRandom.current();

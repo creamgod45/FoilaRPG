@@ -1,0 +1,72 @@
+# 材質包推送（FoilaRPG）
+# 插件從「版本清單」(manifest.json) 讀到最新材質包的網址和 SHA1，登入時推給玩家。
+# 主站（Cloudflare R2）下載失敗時自動改用備援（AWS S3）。上傳用 tools/upload-resourcepack.sh。
+#
+# 啟用前請先：
+#   1. 把 server.properties 的 resource-pack= 和 resource-pack-sha1= 清空（不然原版也會送一次）
+#   2. 關掉 QualityArmory 自己送的材質包
+# 改完這個檔案用 /foilapack reload 套用，不用重啟。
+
+# false = 插件完全不動玩家的材質包
+enabled: false
+
+manifest:
+  # 主站清單網址（Cloudflare R2 自訂網域），例如 https://pack.example.com/packs/manifest.json
+  primary: ""
+  # 備援清單網址（AWS S3）。主站清單讀不到時改讀這個
+  backup: "https://foila-resourcepack-897729130314-ap-east-2-an.s3.ap-east-2.amazonaws.com/packs/manifest.json"
+  timeout-seconds: 10
+  # 每隔幾分鐘重新讀清單；0 = 只在啟動和 /foilapack reload 時讀
+  refresh-minutes: 0
+  # 讀到新 build 時自動推給線上玩家（false = 等 /foilapack push all）
+  auto-push-new-build: false
+
+# 玩家從哪裡下載（可用 /foilapack source <值> 即時切換，會寫回這裡）
+#   auto        先主站，失敗改備援（建議）
+#   auto-backup 先備援，失敗改主站（主站有狀況時用）
+#   primary     只用主站
+#   backup      只用備援
+source: auto
+
+labels:
+  primary: Cloudflare
+  backup: AWS
+
+# 遊戲端顯示為必要材質包
+required: true
+prompt: "荒野冒險的材質包：槍械、載具、營地等模型需要它。"
+# 玩家拒絕時：kick（踢出）、warn（提示）、none（不管）
+on-decline: kick
+# 所有站都下載失敗時：kick、warn、none。建議 warn，下載站故障時不會把玩家都擋在外面
+on-fail: warn
+# 登入後幾 tick 送出（20 tick = 1 秒）
+join-delay-ticks: 20
+
+# 線上推送（/foilapack push、source … push、自動推新 build）前，先把玩家送到同一個世界最近的安全點。
+# 電腦慢的玩家載入材質包時會卡住，先離開危險的地方；載入結束後聊天室會出現「返回剛才的位置」按鈕。
+# 返回只能用一次、只能在同一個世界（不會跨背包群組），原位置不安全（半空中、岩漿旁）時不傳送。
+# 已經在安全點附近、坐在載具上、旁觀模式的玩家不傳送。
+safe-teleport:
+  enabled: true
+  # 登入時的推送也要先送去安全點（登入點通常已經安全，預設不要）
+  on-join: false
+  # 載入結束後，返回按鈕的有效時間（秒）
+  return-seconds: 300
+  # 一直沒收到載入結果時，最多等幾秒就開放返回
+  max-load-seconds: 600
+  # 已經在安全點這個距離（格）內就不傳送
+  skip-radius: 24
+  # 世界沒有設定安全點時：spawn（送到世界重生點）或 skip（不傳送）
+  no-point: spawn
+  # 每個世界的安全點，"x, y, z" 或 "x, y, z, 朝向, 仰角"；會選最近的一個
+  points: {}
+  #   world:
+  #     - "0, 80, 0"
+  #   city:
+  #     - "120, 70, -40, 90, 0"
+
+messages:
+  kick-declined: "這個伺服器需要材質包才能遊玩。請在伺服器清單把「伺服器資源包」設為「啟用」後重新連線。"
+  kick-failed: "材質包下載失敗，請稍後再連線。"
+  warn-declined: "你拒絕了伺服器材質包，部分物品和介面會顯示不正常。輸入 /foilapack get 可以重新下載。"
+  warn-failed: "材質包下載失敗，部分物品和介面會顯示不正常。輸入 /foilapack get 可以重試。"

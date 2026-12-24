@@ -58,10 +58,12 @@ public final class ProfileRepository implements ProfileStore {
         int skillPoints = 0;
         int attributePoints = 0;
         long revision = 0;
+        java.util.List<String> loadout = java.util.List.of();
+        int resets = 0;
         Map<PrimaryAttribute, Integer> allocated = new EnumMap<>(PrimaryAttribute.class);
         boolean found = false;
 
-        String sql = "SELECT name, class_id, level, xp, skill_points, attribute_points, revision, "
+        String sql = "SELECT name, class_id, level, xp, skill_points, attribute_points, revision, skill_loadout, skill_resets, "
                 + String.join(", ", COLUMN.values()) + " FROM foila_player WHERE uuid = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setObject(1, uuid);
@@ -75,6 +77,8 @@ public final class ProfileRepository implements ProfileStore {
                     skillPoints = rs.getInt("skill_points");
                     attributePoints = rs.getInt("attribute_points");
                     revision = rs.getLong("revision");
+                    loadout = decodeLoadout(rs.getString("skill_loadout"));
+                    resets = rs.getInt("skill_resets");
                     for (PrimaryAttribute a : PrimaryAttribute.values()) {
                         allocated.put(a, rs.getInt(COLUMN.get(a)));
                     }
@@ -94,7 +98,19 @@ public final class ProfileRepository implements ProfileStore {
             }
         }
         return new PlayerProfile.Snapshot(uuid, name, classId, level, xp, skillPoints,
-                attributePoints, allocated, unlocked, revision);
+                attributePoints, allocated, unlocked, revision, loadout, resets);
+    }
+
+    /** 技能列以逗號分隔存放，空格是空字串（例如 "slash,,whirlwind,"）。 */
+    static String encodeLoadout(java.util.List<String> loadout) {
+        return String.join(",", loadout);
+    }
+
+    static java.util.List<String> decodeLoadout(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return java.util.List.of();
+        }
+        return java.util.Arrays.asList(raw.split(",", -1));
     }
 
     static boolean saveBlocking(Connection conn, PlayerProfile.Snapshot s) throws SQLException {
@@ -105,11 +121,13 @@ public final class ProfileRepository implements ProfileStore {
             String placeholders = String.join(", ", java.util.Collections.nCopies(COLUMN.size(), "?"));
             String updates = String.join(", ", COLUMN.values().stream().map(c -> c + " = EXCLUDED." + c).toList());
             String sql = "INSERT INTO foila_player (uuid, name, class_id, level, xp, skill_points, attribute_points, "
-                    + cols + ", revision, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, " + placeholders + ", ?, ?)"
+                    + cols + ", revision, updated_at, skill_loadout, skill_resets) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                    + placeholders + ", ?, ?, ?, ?)"
                     + " ON CONFLICT (uuid) DO UPDATE SET name = EXCLUDED.name, class_id = EXCLUDED.class_id,"
                     + " level = EXCLUDED.level, xp = EXCLUDED.xp, skill_points = EXCLUDED.skill_points,"
                     + " attribute_points = EXCLUDED.attribute_points, " + updates + ", revision = EXCLUDED.revision,"
-                    + " updated_at = EXCLUDED.updated_at"
+                    + " updated_at = EXCLUDED.updated_at, skill_loadout = EXCLUDED.skill_loadout,"
+                    + " skill_resets = EXCLUDED.skill_resets"
                     + " WHERE foila_player.revision < EXCLUDED.revision";
             int changed;
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -125,7 +143,9 @@ public final class ProfileRepository implements ProfileStore {
                     ps.setInt(i++, s.allocated().getOrDefault(a, 0));
                 }
                 ps.setLong(i++, s.revision());
-                ps.setTimestamp(i, new Timestamp(System.currentTimeMillis()));
+                ps.setTimestamp(i++, new Timestamp(System.currentTimeMillis()));
+                ps.setString(i++, encodeLoadout(s.loadout()));
+                ps.setInt(i, s.skillResets());
                 changed = ps.executeUpdate();
             }
             if (changed == 0) {

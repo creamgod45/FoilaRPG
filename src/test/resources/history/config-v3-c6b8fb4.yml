@@ -1,0 +1,107 @@
+# FoilaRPG 設定（config-version 3）
+# 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
+# 設定有誤時插件會停用並在 log 列出問題。
+config-version: 3
+
+database:
+  # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
+  url: jdbc:postgresql://127.0.0.1:5432/minecraft
+  username: plugin
+  # 密碼留空時讀取環境變數 FOILA_DB_PASSWORD（不要把密碼寫進這個檔案）
+  password: ''
+  pool:
+    # HikariCP 連線池。預設值適合 100 人以內的單台伺服器。
+    maximum-pool-size: 8
+    minimum-idle: 2
+    connection-timeout-ms: 5000
+    idle-timeout-ms: 600000
+    max-lifetime-ms: 1800000
+    # 執行資料庫工作的獨立執行緒數（不使用區域 tick 執行緒）
+    worker-threads: 4
+
+autosave-seconds: 300
+
+progression:
+  level-cap: 60
+  # 升到第 L 級所需的累計經驗：(L-1)*xp-base-step + xp-per-level-step*(L-1)*L/2
+  xp-base-step: 50
+  xp-per-level-step: 12
+  skill-points-per-level: 1
+  mob-xp:
+    default: 4
+    ZOMBIE: 5
+    SKELETON: 5
+    CREEPER: 6
+
+attributes:
+  # 每升一級獲得的基礎屬性點（用 /foila attr 分配到六大屬性）
+  points-per-level: 3
+  # 衍生數值公式：clamp(base + Σ coef[屬性] × 屬性值, min, max)
+  # 屬性鍵：str vit agi dex int luk
+  derived:
+    hp:              {base: 20,   coef: {vit: 1.0},             min: 1,     max: 5000}
+    mp:              {base: 20,   coef: {int: 1.5},             min: 0,     max: 5000}
+    sp:              {base: 50,   coef: {vit: 0.5, agi: 0.5},   min: 0,     max: 5000}
+    atk:             {base: 1,    coef: {str: 0.3},             min: 0,     max: 500}
+    matk:            {base: 0,    coef: {int: 0.8},             min: 0,     max: 500}
+    def:             {base: 0,    coef: {vit: 0.4},             min: 0,     max: 30}
+    mdef:            {base: 0,    coef: {int: 0.3},             min: 0,     max: 30}
+    crit_rate:       {base: 0.02, coef: {luk: 0.004},           min: 0,     max: 0.75}
+    crit_damage:     {base: 1.5,  coef: {luk: 0.01},            min: 1.0,   max: 3.0}
+    accuracy:        {base: 50,   coef: {dex: 1.0},             min: 0,     max: 5000}
+    evasion:         {base: 0,    coef: {agi: 1.0},             min: 0,     max: 5000}
+    damage_bonus:    {base: 0,                                  min: 0,     max: 5}
+    damage_reduction: {base: 0,                                 min: 0,     max: 0.8}
+    ranged_bonus:    {base: 0,    coef: {dex: 0.005},           min: 0,     max: 2}
+    aggro:           {base: 1,    coef: {str: 0.01},            min: 0,     max: 3}
+    toughness:       {base: 0,    coef: {vit: 0.005},           min: 0,     max: 1}
+    cooldown_reduction: {base: 0, coef: {int: 0.002},           min: 0,     max: 0.5}
+    move_speed:      {base: 0.1,  coef: {agi: 0.0012},          min: 0.05,  max: 0.4}
+    attack_speed:    {base: 4,    coef: {agi: 0.05},            min: 1,     max: 8}
+    attack_range:    {base: 3,    coef: {dex: 0.02},            min: 3,     max: 6}
+    carry_weight:    {base: 50,   coef: {str: 2},               min: 0,     max: 5000}
+    drop_rate:       {base: 1,    coef: {luk: 0.01},            min: 0,     max: 3}
+
+combat:
+  # 命中機率 = 命中 ÷ (命中 + 迴避)，夾在下列範圍內
+  min-hit-chance: 0.05
+  max-hit-chance: 0.95
+  # 怪物（非玩家）的預設數值
+  mob-accuracy: 40
+  mob-evasion: 0
+  mob-crit-rate: 0.05
+  mob-crit-damage: 1.5
+  # 每點傷害產生的仇恨（Boss 仇恨用，已預留）
+  aggro-per-damage: 1.0
+
+classes:
+  warrior:
+    name: 戰士
+    description: 近戰重裝，主攻力量與體力。
+    default: true
+    max-level: 60
+    base:   {str: 10, vit: 9, agi: 4, dex: 4, int: 2, luk: 3}
+    growth: {str: 1.2, vit: 1.0, agi: 0.3, dex: 0.3, int: 0.1, luk: 0.2}
+  ranger:
+    name: 遊俠
+    description: 遠程與機動，主攻靈巧與敏捷。
+    default: true
+    max-level: 60
+    base:   {str: 4, vit: 6, agi: 10, dex: 10, int: 4, luk: 6}
+    growth: {str: 0.3, vit: 0.6, agi: 1.2, dex: 1.2, int: 0.4, luk: 0.8}
+
+boss:
+  enabled: true
+  name: 荒野裂爪
+  entity: RAVAGER
+  max-health: 400
+  attack-damage: 12
+  # 血量低於此比例時狂暴（只觸發一次）
+  enrage-threshold: 0.3
+  enrage-damage-multiplier: 1.5
+  reward-xp: 500
+  spawn:
+    world: world
+    x: 0
+    y: 70
+    z: 0

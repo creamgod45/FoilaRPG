@@ -1,7 +1,8 @@
-# FoilaRPG 設定（config-version 3）
+# FoilaRPG 設定（config-version 13）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
-config-version: 3
+# 設定檔版本，由插件管理，請勿手動修改
+config-version: 13
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -18,8 +19,59 @@ database:
     max-lifetime-ms: 1800000
     # 執行資料庫工作的獨立執行緒數（不使用區域 tick 執行緒）
     worker-threads: 4
+    # 單一 SQL 的逾時（毫秒），超過就取消並回報失敗，避免資料庫卡住時工作執行緒被佔滿。
+    # 0 = 不限制。資料庫遷移、回退與備份不受此限制。
+    statement-timeout-ms: 10000
+  migration:
+    # 資料庫結構遷移模式：
+    #   manual（預設）：啟動時不自動遷移；有待執行的步驟時插件進入維護模式（RPG 與經濟功能停用），
+    #                   由管理員用 /foiladb status、/foiladb migrate 手動執行，完成後自動啟用。
+    #   auto：啟動時自動升級到最新版本（執行前會先備份）。
+    # 每次遷移、回退都會先把資料表備份到 plugins/FoilaRPG/backups/db/，紀錄在 plugins/FoilaRPG/logs/migration.log。
+    mode: manual
+    # true：啟動時一律進入維護模式（不自動遷移、不啟用 RPG 與經濟功能），
+    # 供回退（/foiladb rollback）等維護作業使用。作業完成後改回 false 並重啟。
+    maintenance: false
 
 autosave-seconds: 300
+
+economy:
+  # 是否向 Vault 註冊經濟提供者（伺服器沒有安裝 Vault 時自動略過）
+  register-vault: true
+  # Vault 的提供者優先級：LOWEST / LOW / NORMAL / HIGH / HIGHEST。Vault 會使用優先級最高的提供者。
+  # HIGHEST：FoilaRPG 取代其他經濟插件（例如 CMI）。切換前請先關閉 CMI 的經濟並匯入餘額（/foilaeco import-cmi）。
+  vault-priority: HIGHEST
+  # 每個錢包一種貨幣，代號就是 world-groups.wallets 的錢包名稱；不同貨幣不能互換。
+  # singular／plural 是顯示名稱，starting-balance 是玩家第一次有這種貨幣時的初始餘額（記入交易紀錄，原因 starting-balance）。
+  currencies:
+    # rpg：冷兵器 RPG 世界（分貨幣前的餘額都屬於它）
+    rpg:
+      singular: 金幣
+      plural: 金幣
+      starting-balance: 0
+    # city：末日城市世界
+    city:
+      singular: 城市幣
+      plural: 城市幣
+      starting-balance: 0
+  pay:
+    # /foilapay 轉帳：只能轉給同一種貨幣的世界群組裡的線上玩家，這是最低金額
+    min-amount: 0.01
+  # 一次性把 CMI 的餘額搬進來（/foilaeco import-cmi，先不加參數看預覽，再加 --apply）。
+  # 連線資訊預設從 CMI 的資料庫設定檔讀（mysql.hostname、database、username、password、tablePrefix）；
+  # 讀不到時直接填下面的 jdbc-url、username、password、table（密碼留空時讀環境變數 FOILA_CMI_DB_PASSWORD）。
+  cmi-import:
+    cmi-database-file: plugins/CMI/dataBaseInfo.yml
+    jdbc-url: ''
+    username: ''
+    password: ''
+    # 空 = CMI 設定的 tablePrefix + users（預設 CMI_users）
+    table: ''
+    uuid-column: player_uuid
+    name-column: username
+    balance-column: Balance
+    # CMI 的餘額全部匯入這種貨幣
+    target-currency: rpg
 
 progression:
   level-cap: 60
@@ -66,6 +118,9 @@ combat:
   # 命中機率 = 命中 ÷ (命中 + 迴避)，夾在下列範圍內
   min-hit-chance: 0.05
   max-hit-chance: 0.95
+  # 迴避（閃避）機率上限：不論迴避多高，最多閃掉這個比例的攻擊。
+  # 實際命中下限 = max(min-hit-chance, 1 - max-evade-chance)
+  max-evade-chance: 0.4
   # 怪物（非玩家）的預設數值
   mob-accuracy: 40
   mob-evasion: 0
@@ -74,21 +129,200 @@ combat:
   # 每點傷害產生的仇恨（Boss 仇恨用，已預留）
   aggro-per-damage: 1.0
 
+# EliteMobs 傷害整合（方案 C）：玩家與精英怪之間的傷害由 FoilaRPG 結算。
+# 沒有安裝 EliteMobs 時這個區段不會有作用。
+elitemobs:
+  enabled: true
+  # 精英怪打玩家的基礎傷害來源：
+  # vanilla = 怪物原版攻擊力（怪物等級不影響傷害，方案 C 預設）
+  # elitemobs = 沿用 EliteMobs 自己算出的傷害（含等級差），再套用核心的迴避、暴擊、減傷與護甲
+  elite-to-player-base: vanilla
+  # 玩家打精英怪的最終倍率（平衡用）
+  damage-to-elite-multiplier: 1.0
+  # 精英怪打玩家的最終倍率（平衡用）
+  damage-to-player-multiplier: 1.0
+  # 玩家舉盾時精英怪近戰傷害的減免比例（0 到 1，EliteMobs 預設 0.8）
+  blocking-reduction: 0.8
+
+# MythicMobs 傷害整合：MythicMobs 算好基礎傷害（怪物攻擊力、技能），
+# FoilaRPG 再套用命中與迴避、暴擊、增傷、減傷。沒有安裝 MythicMobs 時不會有作用。
+mythicmobs:
+  enabled: true
+  # 玩家打 MythicMobs 怪的最終倍率（平衡用）
+  damage-to-mob-multiplier: 1.0
+  # MythicMobs 怪打玩家的最終倍率（平衡用）
+  damage-to-player-multiplier: 1.0
+
+# 依世界分割背包：同一群組的世界共用一份背包與狀態，不同群組各自一份。
+# 啟用前先設定好 groups，並執行 /foiladb migrate 升到資料庫 v6。
+# 不要同時開啟 WorldManager 的 enable-linked-inventory（兩邊會重複處理）。
+# 世界分組：背包群組決定哪些世界共用一份背包（world-inventories），錢包群組決定哪些背包群組共用一種貨幣。
+# 改完執行 /foilagroups reload 立即生效（不用重開）；/foilagroups 列出每個已載入的世界歸到哪裡。
+world-groups:
+  # 沒有符合任何規則的世界都歸這個背包群組（啟動時會在 log 列出這些世界）
+  default-inventory: rpg
+  # 沒有符合規則的 X_nether、X_the_end 跟著 X 的群組
+  include-dimensions: true
+  # 背包群組: [世界名稱或規則, ...]。規則可用 * （任意字）與 ? （一個字），不分大小寫。
+  # 完整名稱優先；好幾條規則都符合時，固定字最多的那條優先（city_pvp_* 比 city_* 優先）。
+  # 同一個名稱或規則不能出現在兩個群組。
+  inventories:
+    # 冷兵器 RPG 世界：沒有歸類的世界都在這裡
+    rpg: []
+    # 末日城市：city 以及所有 city_ 開頭的世界（包括 city_pvp 等 PvP 世界），共用一份背包
+    city: [city, "city_*"]
+    # 想讓 PvP 世界有自己的背包：新增一個群組，例如
+    #   city-pvp: ["city_pvp*"]
+    # 它的規則比 city_* 固定字多，所以會優先；錢包要不要共用由下面的 wallets 決定
+  # 沒有列在任何錢包的背包群組用這個錢包
+  default-wallet: rpg
+  # 錢包（= 貨幣代號，要在 economy.currencies 有定義）: [背包群組, ...]。不同錢包的錢不能互換。
+  wallets:
+    rpg: [rpg]
+    # 加了 city-pvp 背包群組又要共用城市幣時，寫成 city: [city, city-pvp]
+    city: [city]
+
+world-inventories:
+  enabled: false
+  # 哪些世界共用一份背包，由下面的 world-groups.inventories 決定
+  # 每個群組各自一份的項目，沒列的項目所有群組共用：
+  # inventory（背包、快捷列、盔甲、副手）、ender-chest（終界箱）、experience（經驗）、
+  # health（血量）、food（飢餓與飽和）、potion-effects（藥水效果）
+  separate: [inventory, ender-chest, experience, health, food, potion-effects]
+  # 切換後立即寫入玩家存檔，再寫資料庫（當機時不會遺失或複製物品，建議保持 true）
+  save-player-file-after-switch: true
+  # 每隔幾秒檢查一次線上玩家所在群組，補上漏掉的事件；0 = 關閉
+  safety-check-seconds: 5
+
+# 提袋（小背包）：提袋是一個物品，右鍵打開，內容只存在資料庫（不寫在物品上）。
+# 同一個提袋同時只能一人打開；開著時不能移動提袋，提袋不能放進提袋。
+# 啟用前先執行 /foiladb migrate 升到資料庫 v6。用 /foilabag give <種類> [玩家] 發提袋。
+bags:
+  enabled: false
+  # 打開期間，內容變動後多久寫一次玩家存檔與資料庫（tick，20 = 1 秒）；關閉時一定會寫
+  save-ticks: 20
+  # 提袋種類：name 顯示名稱、material 物品材質、rows 容量列數（每列 9 格，1 到 6）、
+  # groups 可以打開的世界群組（空 = 任何群組）、
+  # model 物品模型（材質包裡的 item_model）。small、large 沒寫時用伺服器材質包附的 foila:bag_small、foila:bag_large；
+  # 其他種類沒寫就不設模型；寫 none 關閉。舊的提袋在玩家右鍵打開時換上模型
+  types:
+    small:
+      name: 小背包
+      material: LEATHER
+      rows: 2
+      groups: []
+    large:
+      name: 大背包
+      material: RABBIT_HIDE
+      rows: 4
+      groups: []
+  # 不能放進提袋的物品材質（例如 SHULKER_BOX）；提袋本身一律不能放進提袋
+  deny-materials: []
+
+# 遊戲端功能
+client:
+  # F3+F4 遊戲模式切換器：有 foila.client.gamemodeswitcher 權限的非 OP 玩家，遊戲端會收到 OP 等級 2，
+  # 所以能開啟切換器（伺服器不會把玩家當成 OP）。真的切換時伺服器仍檢查 minecraft.command.gamemode。
+  gamemode-switcher:
+    enabled: true
+    # 每隔幾秒重新確認一次線上玩家（例如被 deop 後補送）；0 = 關閉。LuckPerms 權限變動會立即處理
+    resync-seconds: 30
+
+# 職業：default: true 是可直接選的初始職業；parent 是進階職業的來源職業，advance-level 是轉職等級。
+# 進階職業沒寫 base、growth、resource 時沿用來源職業。resource：rage（怒氣）、energy（能量）、mana（法力）。
 classes:
   warrior:
     name: 戰士
-    description: 近戰重裝，主攻力量與體力。
+    description: 近戰重裝，主攻力量與體力。資源是怒氣。
     default: true
     max-level: 60
+    resource: rage
     base:   {str: 10, vit: 9, agi: 4, dex: 4, int: 2, luk: 3}
     growth: {str: 1.2, vit: 1.0, agi: 0.3, dex: 0.3, int: 0.1, luk: 0.2}
   ranger:
     name: 遊俠
-    description: 遠程與機動，主攻靈巧與敏捷。
+    description: 遠程與機動，主攻靈巧與敏捷。資源是能量。
     default: true
     max-level: 60
+    resource: energy
     base:   {str: 4, vit: 6, agi: 10, dex: 10, int: 4, luk: 6}
     growth: {str: 0.3, vit: 0.6, agi: 1.2, dex: 1.2, int: 0.4, luk: 0.8}
+
+  mage:
+    name: 法師
+    description: 範圍魔法傷害，主攻智力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 3, vit: 5, agi: 5, dex: 6, int: 12, luk: 5}
+    growth: {str: 0.2, vit: 0.5, agi: 0.4, dex: 0.4, int: 1.4, luk: 0.5}
+  priest:
+    name: 祭司
+    description: 治療與增益，主攻智力與體力。資源是法力。
+    default: true
+    max-level: 60
+    resource: mana
+    base:   {str: 4, vit: 7, agi: 4, dex: 5, int: 10, luk: 6}
+    growth: {str: 0.3, vit: 0.8, agi: 0.3, dex: 0.3, int: 1.1, luk: 0.6}
+  guardian:
+    name: 守護者
+    description: 戰士 30 級進階：坦克，擅長保護隊友。
+    parent: warrior
+    advance-level: 30
+  berserker:
+    name: 狂戰士
+    description: 戰士 30 級進階：放棄防守換取爆發。
+    parent: warrior
+    advance-level: 30
+  sniper:
+    name: 狙擊手
+    description: 遊俠 30 級進階：遠距離高傷害。
+    parent: ranger
+    advance-level: 30
+  trapper:
+    name: 陷阱師
+    description: 遊俠 30 級進階：陷阱與控場。
+    parent: ranger
+    advance-level: 30
+  elementalist:
+    name: 元素使
+    description: 法師 30 級進階：元素範圍傷害。
+    parent: mage
+    advance-level: 30
+  chronomancer:
+    name: 時空術士
+    description: 法師 30 級進階：時間控場與冷卻縮減。
+    parent: mage
+    advance-level: 30
+  cleric:
+    name: 聖職者
+    description: 祭司 30 級進階：大範圍治療。
+    parent: priest
+    advance-level: 30
+  hexer:
+    name: 咒術師
+    description: 祭司 30 級進階：詛咒與削弱。
+    parent: priest
+    advance-level: 30
+
+# 主動技能：按 F 切換技能模式（蹲下按 F 仍是原版交換主副手），快捷欄 1 到 4 施放技能列的技能（/foila bind 設定）。
+# allowed-groups：哪些背包群組（world-groups.inventories）可以用技能，預設只有冷兵器 RPG 世界。
+# resources：怒氣（攻擊與受傷累積、脫戰消退）、能量（固定回復）、法力（上限是 MP，每秒回復比例）。
+# reset：技能樹重置（/foila skills reset）的費用，第 n 次 = base-cost × growth^(n-1)，最多 max-cost，從 currency 的錢包扣。
+skill-system:
+  enabled: true
+  action-bar: true
+  global-cooldown-ms: 400
+  allowed-groups: [rpg]
+  resources:
+    rage: {max: 100, per-hit: 8, per-damage-taken: 1.5, decay-per-second: 5, combat-seconds: 8}
+    energy: {max: 100, regen-per-second: 12}
+    mana: {regen-percent: 0.02}
+  reset:
+    base-cost: 500
+    growth: 1.5
+    max-cost: 50000
+    currency: rpg
 
 boss:
   enabled: true

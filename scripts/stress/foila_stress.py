@@ -8,7 +8,9 @@ FoilaRPG 壓測腳本（透過 RCON 觸發 /foila bench，從 log 讀回結果�
 做什麼：
   1. 依序對每個 --sizes 送出 `foila bench <N>`（在插件的獨立執行緒上做屬性重算與戰鬥結算）。
   2. 等待 log 出現 `壓測完成：<N> 人` 那一行，解析總耗時與每次重算的奈秒數。
+     （結果由插件寫進 logs/latest.log；從 RCON 送出的指令在結果出來前就已回應完畢，所以不能從 RCON 讀。）
   3. 同時記錄壓測前後的 `tps` 輸出（若伺服器支援），寫入 CSV。
+  4. 每一列都有 status：ok、timeout（逾時未出現結果）。任何一列不是 ok 時結束碼為 2。
 
 注意：
   - 只測純 CPU 的重算成本，不代表包含實體、網路與資料庫的完整負載。
@@ -26,6 +28,9 @@ import sys
 import time
 
 RESULT_RE = re.compile(r"壓測完成：(\d+) 人，總耗時 ([\d.]+) ms，每次重算 ([\d.]+) ns")
+# Minecraft 的顏色碼（§a、§l…）與終端機的 ANSI 色碼
+COLOR_RE = re.compile(r"§[0-9a-fk-orx]|\x1b\[[0-9;]*m", re.IGNORECASE)
+CSV_FIELDS = ["players", "total_ms", "ns_per_recalc", "status", "tps_before", "tps_after"]
 
 
 def read_props(server_dir: str) -> dict:
@@ -70,17 +75,56 @@ class Rcon:
         self.sock.close()
 
 
-def wait_for_result(log_path: str, players: int, start_offset: int, timeout: float):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        with open(log_path, encoding="utf-8", errors="replace") as f:
-            f.seek(start_offset)
-            for line in f:
-                m = RESULT_RE.search(line)
-                if m and int(m.group(1)) == players:
-                    return float(m.group(2)), float(m.group(3))
-        time.sleep(0.5)
+def clean(text: str) -> str:
+    """去掉顏色碼，多行合成一行（寫進 CSV 用）。"""
+    lines = [COLOR_RE.sub("", line).strip() for line in (text or "").splitlines()]
+    return " | ".join(line for line in lines if line)
+
+
+def find_result(text: str, players: int):
+    """在 log 文字中找 players 人的壓測結果，回傳 (總耗時 ms, 每次重算 ns) 或 None。"""
+    for m in RESULT_RE.finditer(text):
+        if int(m.group(1)) == players:
+            return float(m.group(2)), float(m.group(3))
     return None
+
+
+def read_since(log_path: str, offset: int) -> str:
+    """讀取 offset 之後新增的內容。log 被輪替（檔案變小）時從頭讀。以位元組讀取，避免文字模式 seek 的問題。"""
+    try:
+        size = os.path.getsize(log_path)
+    except OSError:
+        return ""
+    if size < offset:
+        offset = 0
+    with open(log_path, "rb") as f:
+        f.seek(offset)
+        return f.read().decode("utf-8", errors="replace")
+
+
+def wait_for_result(log_path: str, players: int, start_offset: int, timeout: float, poll: float = 0.5):
+    deadline = time.time() + timeout
+    while True:
+        result = find_result(read_since(log_path, start_offset), players)
+        if result is not None:
+            return result
+        if time.time() >= deadline:
+            return None
+        time.sleep(poll)
+
+
+def tps(rcon) -> str:
+    try:
+        return clean(rcon.command("tps"))
+    except OSError as ex:
+        return f"（無法取得：{ex}）"
+
+
+def write_csv(path: str, rows: list) -> None:
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
 
 
 def main() -> int:
@@ -101,25 +145,29 @@ def main() -> int:
     rows = []
     try:
         for n in args.sizes:
+            before = tps(rcon)
             offset = os.path.getsize(log_path)
             print(f"送出 foila bench {n}")
-            rcon.command(f"foila bench {n}")
+            print(f"  {clean(rcon.command(f'foila bench {n}'))}")
             result = wait_for_result(log_path, n, offset, args.timeout)
+            after = tps(rcon)
             if result is None:
-                print(f"  逾時：{n} 人的結果未在 {args.timeout:.0f} 秒內出現", file=sys.stderr)
-                rows.append({"players": n, "total_ms": "", "ns_per_recalc": "", "status": "timeout"})
+                print(f"  逾時：{n} 人的結果未在 {args.timeout:.0f} 秒內出現在 {log_path}", file=sys.stderr)
+                rows.append({"players": n, "total_ms": "", "ns_per_recalc": "", "status": "timeout",
+                             "tps_before": before, "tps_after": after})
                 continue
             total_ms, ns = result
             print(f"  總耗時 {total_ms} ms，每次重算 {ns} ns")
-            rows.append({"players": n, "total_ms": total_ms, "ns_per_recalc": ns, "status": "ok"})
+            print(f"  TPS 前：{before}")
+            print(f"  TPS 後：{after}")
+            rows.append({"players": n, "total_ms": total_ms, "ns_per_recalc": ns, "status": "ok",
+                         "tps_before": before, "tps_after": after})
     finally:
         rcon.close()
+        # 中途出錯也把已完成的列寫出去
+        write_csv(args.csv, rows)
+        print(f"已寫入 {args.csv}")
 
-    with open(args.csv, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["players", "total_ms", "ns_per_recalc", "status"])
-        w.writeheader()
-        w.writerows(rows)
-    print(f"已寫入 {args.csv}")
     return 0 if all(r["status"] == "ok" for r in rows) else 2
 
 

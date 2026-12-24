@@ -1,0 +1,1200 @@
+# skills.yml v2 的預設內容（SkillsV2BranchesAndActives 使用，已發布後不可修改）
+# 分支裡第 N 層的技能，要先在同一分支投入這麼多技能點才能學（目前每條分支 6 個節點，門檻依此調整）
+tier-points: {1: 0, 2: 2, 3: 6, 4: 9}
+# 一個角色最多學幾個終極技能（type: ultimate）。每條分支最後都有一個終極技能，只能選一個。
+max-ultimates: 1
+
+skills:
+  # ---- warrior
+  iron_skin:
+    class: warrior
+    name: 鐵皮
+    description: "物理防禦 +3"
+    type: passive
+    branch: guard
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: def, op: add, amount: 3}
+  shield_wall:
+    class: warrior
+    name: 盾牆
+    description: "8 秒內減傷 +25%"
+    type: active
+    branch: guard
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 20
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.25, seconds: 8}
+  taunt_roar:
+    class: warrior
+    name: 挑釁怒吼
+    description: "周圍 8 格怪物轉而攻擊你，回復 10 怒氣"
+    type: active
+    branch: guard
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 15
+    cooldown: 12
+    effects:
+      - {type: taunt, radius: 8}
+      - {type: restore, amount: 10}
+  fortitude:
+    class: warrior
+    name: 堅韌
+    description: "最大生命 +10%、韌性 +0.1"
+    type: passive
+    branch: guard
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: hp, op: scalar, amount: 0.1}
+      - {stat: toughness, op: add, amount: 0.1}
+  last_stand:
+    class: warrior
+    name: 背水一戰
+    description: "體力 +10%、減傷 +5%"
+    type: passive
+    branch: guard
+    tier: 3
+    cost: 3
+    requires: [fortitude]
+    modifiers:
+      - {stat: vit, op: scalar, amount: 0.1}
+      - {stat: damage_reduction, op: add, amount: 0.05}
+  aegis:
+    class: warrior
+    name: 神盾
+    description: "6 格內隊友 6 秒減傷 +40%，並嘲諷周圍怪物"
+    type: ultimate
+    branch: guard
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 60
+    cooldown: 90
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.4, seconds: 6, target: allies, radius: 6}
+      - {type: taunt, radius: 10}
+  berserk:
+    class: warrior
+    name: 狂怒
+    description: "力量 +3"
+    type: passive
+    branch: fury
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: str, op: add, amount: 3}
+  whirlwind:
+    class: warrior
+    name: 旋風斬
+    description: "對周圍 4 格敵人造成 120% 攻擊力傷害"
+    type: active
+    branch: fury
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 8
+    effects:
+      - {type: damage, scale: atk, multiplier: 1.2, target: area, radius: 4}
+  bloodlust:
+    class: warrior
+    name: 嗜血
+    description: "近戰攻擊 +10%"
+    type: passive
+    branch: fury
+    tier: 2
+    cost: 2
+    requires: [berserk]
+    modifiers:
+      - {stat: atk, op: scalar, amount: 0.1}
+  frenzy:
+    class: warrior
+    name: 狂熱
+    description: "8 秒內攻速 +25%、增傷 +15%"
+    type: active
+    branch: fury
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 25
+    effects:
+      - {type: buff, stat: attack_speed, op: scalar, amount: 0.25, seconds: 8}
+      - {type: buff, stat: damage_bonus, op: add, amount: 0.15, seconds: 8}
+  rampage:
+    class: warrior
+    name: 暴走
+    description: "暴擊傷害倍率 +0.25"
+    type: passive
+    branch: fury
+    tier: 3
+    cost: 3
+    requires: [bloodlust]
+    modifiers:
+      - {stat: crit_damage, op: add, amount: 0.25}
+  bladestorm:
+    class: warrior
+    name: 劍刃風暴
+    description: "4 秒內每 0.5 秒對周圍 4 格敵人造成 70% 攻擊力傷害（區域留在施放位置）"
+    type: ultimate
+    branch: fury
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 90
+    effects:
+      - {type: zone, at: self, delay: 0, duration: 4, interval: 0.5, radius: 4, effects: [{type: damage, scale: atk, multiplier: 0.7}]}
+  heavy_strike:
+    class: warrior
+    name: 重擊
+    description: "對準心目標造成 180% 攻擊力傷害"
+    type: active
+    branch: arms
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 6
+    effects:
+      - {type: damage, scale: atk, multiplier: 1.8, target: single, range: 4}
+  weapon_mastery:
+    class: warrior
+    name: 武器精通
+    description: "近戰攻擊 +4、命中 +20"
+    type: passive
+    branch: arms
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: atk, op: add, amount: 4}
+      - {stat: accuracy, op: add, amount: 20}
+  charge:
+    class: warrior
+    name: 衝鋒
+    description: "向前衝刺，對前方敵人造成 100% 攻擊力傷害並緩速 2 秒"
+    type: active
+    branch: arms
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 15
+    cooldown: 14
+    effects:
+      - {type: dash, power: 1.6, up: 0.2}
+      - {type: damage, scale: atk, multiplier: 1.0, target: cone, radius: 3}
+      - {type: potion, effect: SLOWNESS, seconds: 2, amplifier: 1, target: cone, radius: 3}
+  sunder:
+    class: warrior
+    name: 破甲
+    description: "造成 140% 攻擊力傷害並使目標虛弱 6 秒"
+    type: active
+    branch: arms
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 12
+    effects:
+      - {type: damage, scale: atk, multiplier: 1.4, target: single, range: 4}
+      - {type: potion, effect: WEAKNESS, seconds: 6, amplifier: 0, target: single, range: 4}
+  executioner:
+    class: warrior
+    name: 處刑者
+    description: "增傷 +10%、暴擊率 +5%"
+    type: passive
+    branch: arms
+    tier: 3
+    cost: 3
+    requires: [weapon_mastery]
+    modifiers:
+      - {stat: damage_bonus, op: add, amount: 0.1}
+      - {stat: crit_rate, op: add, amount: 0.05}
+  earthshatter:
+    class: warrior
+    name: 裂地
+    description: "對周圍 6 格敵人造成 250% 攻擊力傷害並大幅緩速 4 秒"
+    type: ultimate
+    branch: arms
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 80
+    cooldown: 100
+    effects:
+      - {type: damage, scale: atk, multiplier: 2.5, target: area, radius: 6}
+      - {type: potion, effect: SLOWNESS, seconds: 4, amplifier: 2, target: area, radius: 6}
+  # ---- guardian
+  bulwark:
+    class: guardian
+    name: 壁壘
+    description: "物理防禦 +5、最大生命 +10%"
+    type: passive
+    branch: guardian
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: def, op: add, amount: 5}
+      - {stat: hp, op: scalar, amount: 0.1}
+  retaliation:
+    class: guardian
+    name: 反擊架勢
+    description: "6 秒減傷 +30%，嘲諷並震擊周圍敵人"
+    type: active
+    branch: guardian
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 30
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.3, seconds: 6}
+      - {type: taunt, radius: 8}
+      - {type: damage, scale: atk, multiplier: 1.0, target: area, radius: 3}
+  # ---- berserker
+  blood_rage:
+    class: berserker
+    name: 血怒
+    description: "增傷 +15%、攻速 +10%"
+    type: passive
+    branch: berserker
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: damage_bonus, op: add, amount: 0.15}
+      - {stat: attack_speed, op: scalar, amount: 0.1}
+  reckless_strike:
+    class: berserker
+    name: 捨身斬
+    description: "對準心目標造成 260% 攻擊力傷害"
+    type: active
+    branch: berserker
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 35
+    cooldown: 10
+    effects:
+      - {type: damage, scale: atk, multiplier: 2.6, target: single, range: 4}
+  # ---- ranger
+  eagle_eye:
+    class: ranger
+    name: 鷹眼
+    description: "靈巧 +3"
+    type: passive
+    branch: marksman
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: dex, op: add, amount: 3}
+  power_shot:
+    class: ranger
+    name: 強力射擊
+    description: "射出一支 220% 傷害的箭"
+    type: active
+    branch: marksman
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 6
+    effects:
+      - {type: projectile, count: 1, multiplier: 2.2, speed: 3.2}
+  piercing:
+    class: ranger
+    name: 穿甲箭
+    description: "遠程傷害 +15%"
+    type: passive
+    branch: marksman
+    tier: 2
+    cost: 2
+    requires: [eagle_eye]
+    modifiers:
+      - {stat: ranged_bonus, op: add, amount: 0.15}
+  volley:
+    class: ranger
+    name: 齊射
+    description: "扇形射出 5 支 80% 傷害的箭"
+    type: active
+    branch: marksman
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 40
+    cooldown: 12
+    effects:
+      - {type: projectile, count: 5, spread: 30, multiplier: 0.8, speed: 2.6}
+  deadeye:
+    class: ranger
+    name: 神射手
+    description: "暴擊率 +8%、暴擊傷害倍率 +0.2"
+    type: passive
+    branch: marksman
+    tier: 3
+    cost: 3
+    requires: [piercing]
+    modifiers:
+      - {stat: crit_rate, op: add, amount: 0.08}
+      - {stat: crit_damage, op: add, amount: 0.2}
+  arrow_rain:
+    class: ranger
+    name: 箭雨
+    description: "在準心位置降下 5 秒箭雨"
+    type: ultimate
+    branch: marksman
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 90
+    effects:
+      - {type: zone, at: target, range: 24, delay: 1, duration: 5, interval: 1, radius: 4, effects: [{type: damage, scale: atk, multiplier: 0.9, flat: 3}]}
+  snare_trap:
+    class: ranger
+    name: 絆索陷阱
+    description: "在準心位置放置 10 秒的陷阱，踩到的敵人被大幅緩速"
+    type: active
+    branch: survival
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 15
+    effects:
+      - {type: zone, at: target, range: 12, delay: 1, duration: 10, interval: 0.5, radius: 2.5, effects: [{type: potion, effect: SLOWNESS, seconds: 3, amplifier: 3}, {type: damage, scale: atk, multiplier: 0.3, flat: 1}]}
+  herbalism:
+    class: ranger
+    name: 草藥學
+    description: "最大生命 +10、耐力 +20"
+    type: passive
+    branch: survival
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: hp, op: add, amount: 10}
+      - {stat: sp, op: add, amount: 20}
+  venom_shot:
+    class: ranger
+    name: 毒箭
+    description: "對準心目標造成傷害並中毒 5 秒"
+    type: active
+    branch: survival
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 10
+    effects:
+      - {type: damage, scale: atk, multiplier: 1.2, flat: 3, target: single, range: 24}
+      - {type: potion, effect: POISON, seconds: 5, amplifier: 1, target: single, range: 24}
+  hunters_mark:
+    class: ranger
+    name: 獵人印記
+    description: "標記目標 10 秒（發光），自己增傷 +10%"
+    type: active
+    branch: survival
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 20
+    effects:
+      - {type: potion, effect: GLOWING, seconds: 10, amplifier: 0, target: single, range: 30}
+      - {type: buff, stat: damage_bonus, op: add, amount: 0.1, seconds: 10}
+  trapper_instinct:
+    class: ranger
+    name: 陷阱直覺
+    description: "迴避 +30、掉寶率 +10%"
+    type: passive
+    branch: survival
+    tier: 3
+    cost: 3
+    requires: [herbalism]
+    modifiers:
+      - {stat: evasion, op: add, amount: 30}
+      - {stat: drop_rate, op: add, amount: 0.1}
+  explosive_trap:
+    class: ranger
+    name: 爆裂陷阱
+    description: "1.5 秒後在準心位置爆炸"
+    type: ultimate
+    branch: survival
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 80
+    effects:
+      - {type: zone, at: target, range: 16, delay: 1.5, duration: 0, interval: 1, radius: 5, effects: [{type: damage, scale: atk, multiplier: 3.0, flat: 6}, {type: potion, effect: SLOWNESS, seconds: 3, amplifier: 2}]}
+  light_step:
+    class: ranger
+    name: 輕身
+    description: "移動速度 +10%"
+    type: passive
+    branch: agility
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: move_speed, op: scalar, amount: 0.1}
+  roll:
+    class: ranger
+    name: 翻滾
+    description: "向後翻滾，3 秒內迴避 +40"
+    type: active
+    branch: agility
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 8
+    effects:
+      - {type: dash, power: -1.2, up: 0.3}
+      - {type: buff, stat: evasion, op: add, amount: 40, seconds: 3}
+  wind_walk:
+    class: ranger
+    name: 疾風步
+    description: "8 秒加速並提高迴避"
+    type: active
+    branch: agility
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 25
+    effects:
+      - {type: potion, effect: SPEED, seconds: 8, amplifier: 1, target: self}
+      - {type: buff, stat: evasion, op: add, amount: 30, seconds: 8}
+  acrobat:
+    class: ranger
+    name: 特技
+    description: "敏捷 +4、迴避 +20"
+    type: passive
+    branch: agility
+    tier: 2
+    cost: 2
+    requires: [light_step]
+    modifiers:
+      - {stat: agi, op: add, amount: 4}
+      - {stat: evasion, op: add, amount: 20}
+  quick_draw:
+    class: ranger
+    name: 快速拔箭
+    description: "攻速 +15%、冷卻縮減 +5%"
+    type: passive
+    branch: agility
+    tier: 3
+    cost: 3
+    requires: [acrobat]
+    modifiers:
+      - {stat: attack_speed, op: scalar, amount: 0.15}
+      - {stat: cooldown_reduction, op: add, amount: 0.05}
+  phantom_strikes:
+    class: ranger
+    name: 幻影連擊
+    description: "突進並斬擊周圍敵人，6 秒增傷 +25%"
+    type: ultimate
+    branch: agility
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 60
+    cooldown: 80
+    effects:
+      - {type: dash, power: 1.8, up: 0.15}
+      - {type: damage, scale: atk, multiplier: 1.6, flat: 4, target: area, radius: 4}
+      - {type: buff, stat: damage_bonus, op: add, amount: 0.25, seconds: 6}
+  # ---- sniper
+  steady_aim:
+    class: sniper
+    name: 穩定瞄準
+    description: "遠程傷害 +25%、命中 +30"
+    type: passive
+    branch: sniper
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: ranged_bonus, op: add, amount: 0.25}
+      - {stat: accuracy, op: add, amount: 30}
+  headshot:
+    class: sniper
+    name: 爆頭
+    description: "射出一支 350% 傷害的高速箭"
+    type: active
+    branch: sniper
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 45
+    cooldown: 14
+    effects:
+      - {type: projectile, count: 1, multiplier: 3.5, speed: 4.0}
+  # ---- trapper
+  trap_mastery:
+    class: trapper
+    name: 陷阱大師
+    description: "冷卻縮減 +8%、迴避 +20"
+    type: passive
+    branch: trapper
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: cooldown_reduction, op: add, amount: 0.08}
+      - {stat: evasion, op: add, amount: 20}
+  bear_trap:
+    class: trapper
+    name: 捕獸夾
+    description: "放置 12 秒的捕獸夾，踩到幾乎無法移動"
+    type: active
+    branch: trapper
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 35
+    cooldown: 18
+    effects:
+      - {type: zone, at: target, range: 10, delay: 0.5, duration: 12, interval: 0.5, radius: 2, effects: [{type: potion, effect: SLOWNESS, seconds: 2, amplifier: 6}, {type: damage, scale: atk, multiplier: 0.5, flat: 2}]}
+  # ---- mage
+  fireball:
+    class: mage
+    name: 火球術
+    description: "對準心目標造成 160% 魔攻的魔法傷害"
+    type: active
+    branch: fire
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 15
+    cooldown: 3
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.6, flat: 2, target: single, range: 24}
+  ignite:
+    class: mage
+    name: 引燃
+    description: "魔法攻擊 +3"
+    type: passive
+    branch: fire
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: matk, op: add, amount: 3}
+  flame_wave:
+    class: mage
+    name: 烈焰波
+    description: "對前方扇形 6 格造成魔法傷害"
+    type: active
+    branch: fire
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 8
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.3, target: cone, radius: 6}
+  pyromancy:
+    class: mage
+    name: 火焰精通
+    description: "魔法攻擊 +10%"
+    type: passive
+    branch: fire
+    tier: 2
+    cost: 2
+    requires: [ignite]
+    modifiers:
+      - {stat: matk, op: scalar, amount: 0.1}
+  combustion:
+    class: mage
+    name: 燃燒
+    description: "暴擊率 +5%、暴擊傷害倍率 +0.3"
+    type: passive
+    branch: fire
+    tier: 3
+    cost: 3
+    requires: [pyromancy]
+    modifiers:
+      - {stat: crit_rate, op: add, amount: 0.05}
+      - {stat: crit_damage, op: add, amount: 0.3}
+  meteor:
+    class: mage
+    name: 隕石
+    description: "1.5 秒後隕石落在準心位置"
+    type: ultimate
+    branch: fire
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 60
+    cooldown: 90
+    effects:
+      - {type: zone, at: target, range: 30, delay: 1.5, duration: 0, interval: 1, radius: 5, effects: [{type: damage, magic: true, scale: matk, multiplier: 4.0}, {type: potion, effect: SLOWNESS, seconds: 3, amplifier: 1}]}
+  frost_bolt:
+    class: mage
+    name: 寒冰箭
+    description: "魔法傷害並緩速 3 秒"
+    type: active
+    branch: frost
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 12
+    cooldown: 4
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.2, target: single, range: 24}
+      - {type: potion, effect: SLOWNESS, seconds: 3, amplifier: 1, target: single, range: 24}
+  frost_armor:
+    class: mage
+    name: 冰甲
+    description: "魔防 +3、物防 +2"
+    type: passive
+    branch: frost
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: mdef, op: add, amount: 3}
+      - {stat: def, op: add, amount: 2}
+  frost_nova:
+    class: mage
+    name: 冰霜新星
+    description: "凍結周圍 5 格敵人"
+    type: active
+    branch: frost
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 12
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 0.9, target: area, radius: 5}
+      - {type: potion, effect: SLOWNESS, seconds: 3, amplifier: 3, target: area, radius: 5}
+  ice_barrier:
+    class: mage
+    name: 寒冰屏障
+    description: "6 秒減傷 +30%，並獲得吸收護盾"
+    type: active
+    branch: frost
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 30
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.3, seconds: 6}
+      - {type: potion, effect: ABSORPTION, seconds: 10, amplifier: 1, target: self}
+  permafrost:
+    class: mage
+    name: 永凍
+    description: "冷卻縮減 +5%、最大魔力 +10%"
+    type: passive
+    branch: frost
+    tier: 3
+    cost: 3
+    requires: [frost_armor]
+    modifiers:
+      - {stat: cooldown_reduction, op: add, amount: 0.05}
+      - {stat: mp, op: scalar, amount: 0.1}
+  blizzard:
+    class: mage
+    name: 暴風雪
+    description: "在準心位置降下 6 秒暴風雪"
+    type: ultimate
+    branch: frost
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 90
+    effects:
+      - {type: zone, at: target, range: 24, delay: 0.5, duration: 6, interval: 1, radius: 5, effects: [{type: damage, magic: true, scale: matk, multiplier: 0.8}, {type: potion, effect: SLOWNESS, seconds: 2, amplifier: 2}]}
+  blink:
+    class: mage
+    name: 閃現
+    description: "向準心方向瞬間衝刺"
+    type: active
+    branch: arcane
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 15
+    cooldown: 10
+    effects:
+      - {type: dash, power: 2.0, up: 0.15}
+  arcane_mind:
+    class: mage
+    name: 秘法心智
+    description: "智力 +3"
+    type: passive
+    branch: arcane
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: int, op: add, amount: 3}
+  arcane_missiles:
+    class: mage
+    name: 秘法飛彈
+    description: "對 30 格內的準心目標造成 200% 魔攻傷害"
+    type: active
+    branch: arcane
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 5
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 2.0, target: single, range: 30}
+  mana_shield:
+    class: mage
+    name: 法力護盾
+    description: "8 秒減傷 +20%、魔防 +5"
+    type: active
+    branch: arcane
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 20
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.2, seconds: 8}
+      - {type: buff, stat: mdef, op: add, amount: 5, seconds: 8}
+  focus:
+    class: mage
+    name: 專注
+    description: "最大魔力 +30、冷卻縮減 +5%"
+    type: passive
+    branch: arcane
+    tier: 3
+    cost: 3
+    requires: [arcane_mind]
+    modifiers:
+      - {stat: mp, op: add, amount: 30}
+      - {stat: cooldown_reduction, op: add, amount: 0.05}
+  time_warp:
+    class: mage
+    name: 時間扭曲
+    description: "10 格內隊友 10 秒攻速與移速提升"
+    type: ultimate
+    branch: arcane
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 60
+    cooldown: 120
+    effects:
+      - {type: buff, stat: attack_speed, op: scalar, amount: 0.3, seconds: 10, target: allies, radius: 10}
+      - {type: buff, stat: move_speed, op: scalar, amount: 0.2, seconds: 10, target: allies, radius: 10}
+      - {type: potion, effect: HASTE, seconds: 10, amplifier: 1, target: allies, radius: 10}
+  # ---- elementalist
+  elemental_mastery:
+    class: elementalist
+    name: 元素精通
+    description: "魔法攻擊 +12%"
+    type: passive
+    branch: elementalist
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: matk, op: scalar, amount: 0.12}
+  chain_lightning:
+    class: elementalist
+    name: 連鎖閃電
+    description: "閃電打中周圍 6 格所有敵人"
+    type: active
+    branch: elementalist
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 35
+    cooldown: 10
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.8, target: area, radius: 6}
+  # ---- chronomancer
+  temporal_flux:
+    class: chronomancer
+    name: 時間流動
+    description: "冷卻縮減 +10%"
+    type: passive
+    branch: chronomancer
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: cooldown_reduction, op: add, amount: 0.1}
+  stasis:
+    class: chronomancer
+    name: 時間凝滯
+    description: "周圍 5 格敵人幾乎靜止並虛弱 4 秒"
+    type: active
+    branch: chronomancer
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 40
+    cooldown: 25
+    effects:
+      - {type: potion, effect: SLOWNESS, seconds: 4, amplifier: 6, target: area, radius: 5}
+      - {type: potion, effect: WEAKNESS, seconds: 4, amplifier: 1, target: area, radius: 5}
+  # ---- priest
+  heal:
+    class: priest
+    name: 治療術
+    description: "治療自己與 6 格內隊友"
+    type: active
+    branch: holy
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 6
+    effects:
+      - {type: heal, scale: matk, multiplier: 1.2, flat: 4, target: allies, radius: 6}
+  devotion:
+    class: priest
+    name: 虔誠
+    description: "智力 +3、最大魔力 +10"
+    type: passive
+    branch: holy
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: int, op: add, amount: 3}
+      - {stat: mp, op: add, amount: 10}
+  renew:
+    class: priest
+    name: 恢復
+    description: "8 格內隊友持續回血 8 秒"
+    type: active
+    branch: holy
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 15
+    effects:
+      - {type: potion, effect: REGENERATION, seconds: 8, amplifier: 1, target: allies, radius: 8}
+  purify:
+    class: priest
+    name: 淨化
+    description: "移除隊友的負面效果並少量治療"
+    type: active
+    branch: holy
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 15
+    effects:
+      - {type: cleanse, target: allies, radius: 8}
+      - {type: heal, scale: matk, multiplier: 0.5, target: allies, radius: 8}
+  grace:
+    class: priest
+    name: 恩典
+    description: "冷卻縮減 +5%、魔法攻擊 +10%"
+    type: passive
+    branch: holy
+    tier: 3
+    cost: 3
+    requires: [devotion]
+    modifiers:
+      - {stat: cooldown_reduction, op: add, amount: 0.05}
+      - {stat: matk, op: scalar, amount: 0.1}
+  sanctuary:
+    class: priest
+    name: 聖域
+    description: "在腳下展開 8 秒聖域，持續治療並提供抗性"
+    type: ultimate
+    branch: holy
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 120
+    effects:
+      - {type: zone, at: self, delay: 0, duration: 8, interval: 1, radius: 6, effects: [{type: heal, scale: matk, multiplier: 0.6, flat: 2}, {type: potion, effect: RESISTANCE, seconds: 2, amplifier: 0, target: allies}]}
+  blessing:
+    class: priest
+    name: 祝福
+    description: "8 格內隊友 20 秒物防 +4"
+    type: active
+    branch: protection
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 20
+    cooldown: 25
+    effects:
+      - {type: buff, stat: def, op: add, amount: 4, seconds: 20, target: allies, radius: 8}
+  inner_fire:
+    class: priest
+    name: 心火
+    description: "體力 +3"
+    type: passive
+    branch: protection
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: vit, op: add, amount: 3}
+  holy_shield:
+    class: priest
+    name: 聖盾
+    description: "6 格內隊友 8 秒減傷 +20%"
+    type: active
+    branch: protection
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 30
+    effects:
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.2, seconds: 8, target: allies, radius: 6}
+  fortify:
+    class: priest
+    name: 強化
+    description: "最大生命 +10%、魔防 +3"
+    type: passive
+    branch: protection
+    tier: 2
+    cost: 2
+    requires: [inner_fire]
+    modifiers:
+      - {stat: hp, op: scalar, amount: 0.1}
+      - {stat: mdef, op: add, amount: 3}
+  steadfast:
+    class: priest
+    name: 堅定
+    description: "韌性 +0.2、減傷 +5%"
+    type: passive
+    branch: protection
+    tier: 3
+    cost: 3
+    requires: [fortify]
+    modifiers:
+      - {stat: toughness, op: add, amount: 0.2}
+      - {stat: damage_reduction, op: add, amount: 0.05}
+  divine_intervention:
+    class: priest
+    name: 神聖干預
+    description: "10 格內隊友回復一半生命、淨化並減傷 +40% 5 秒"
+    type: ultimate
+    branch: protection
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 80
+    cooldown: 150
+    effects:
+      - {type: heal, scale: hp, multiplier: 0.5, target: allies, radius: 10}
+      - {type: cleanse, target: allies, radius: 10}
+      - {type: buff, stat: damage_reduction, op: add, amount: 0.4, seconds: 5, target: allies, radius: 10}
+  smite:
+    class: priest
+    name: 懲擊
+    description: "對準心目標造成 150% 魔攻的魔法傷害"
+    type: active
+    branch: smite
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers: []
+    resource-cost: 15
+    cooldown: 4
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.5, target: single, range: 20}
+  zeal:
+    class: priest
+    name: 熱忱
+    description: "魔法攻擊 +3"
+    type: passive
+    branch: smite
+    tier: 1
+    cost: 1
+    requires: []
+    modifiers:
+      - {stat: matk, op: add, amount: 3}
+  holy_fire:
+    class: priest
+    name: 聖火
+    description: "灼燒周圍 5 格敵人並使其虛弱"
+    type: active
+    branch: smite
+    tier: 2
+    cost: 2
+    requires: []
+    modifiers: []
+    resource-cost: 25
+    cooldown: 10
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.1, target: area, radius: 5}
+      - {type: potion, effect: WEAKNESS, seconds: 4, amplifier: 0, target: area, radius: 5}
+  penance:
+    class: priest
+    name: 苦修
+    description: "暴擊率 +5%"
+    type: passive
+    branch: smite
+    tier: 2
+    cost: 2
+    requires: [zeal]
+    modifiers:
+      - {stat: crit_rate, op: add, amount: 0.05}
+  wrath:
+    class: priest
+    name: 天譴
+    description: "增傷 +12%"
+    type: passive
+    branch: smite
+    tier: 3
+    cost: 3
+    requires: [penance]
+    modifiers:
+      - {stat: damage_bonus, op: add, amount: 0.12}
+  judgement:
+    class: priest
+    name: 審判
+    description: "1 秒後在準心位置降下審判"
+    type: ultimate
+    branch: smite
+    tier: 4
+    cost: 5
+    requires: []
+    modifiers: []
+    resource-cost: 70
+    cooldown: 100
+    effects:
+      - {type: zone, at: target, range: 24, delay: 1, duration: 0, interval: 1, radius: 6, effects: [{type: damage, magic: true, scale: matk, multiplier: 3.5}, {type: potion, effect: GLOWING, seconds: 10, amplifier: 0}]}
+  # ---- cleric
+  sacred_light:
+    class: cleric
+    name: 聖光
+    description: "魔法攻擊與最大魔力 +10%"
+    type: passive
+    branch: cleric
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: matk, op: scalar, amount: 0.1}
+      - {stat: mp, op: scalar, amount: 0.1}
+  mass_heal:
+    class: cleric
+    name: 群體治療
+    description: "治療 12 格內所有隊友"
+    type: active
+    branch: cleric
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 45
+    cooldown: 20
+    effects:
+      - {type: heal, scale: matk, multiplier: 1.5, flat: 6, target: allies, radius: 12}
+  # ---- hexer
+  curse_lore:
+    class: hexer
+    name: 咒術知識
+    description: "增傷 +10%"
+    type: passive
+    branch: hexer
+    tier: 1
+    level: 30
+    cost: 2
+    requires: []
+    modifiers:
+      - {stat: damage_bonus, op: add, amount: 0.1}
+  hex:
+    class: hexer
+    name: 妖術
+    description: "詛咒目標：魔法傷害、虛弱並緩速 8 秒"
+    type: active
+    branch: hexer
+    tier: 1
+    level: 30
+    cost: 3
+    requires: []
+    modifiers: []
+    resource-cost: 30
+    cooldown: 12
+    effects:
+      - {type: damage, magic: true, scale: matk, multiplier: 1.0, target: single, range: 20}
+      - {type: potion, effect: WEAKNESS, seconds: 8, amplifier: 1, target: single, range: 20}
+      - {type: potion, effect: SLOWNESS, seconds: 8, amplifier: 1, target: single, range: 20}

@@ -13,6 +13,7 @@ import java.util.UUID;
  *   <li>基礎屬性 = 職業起始值 + 職業成長 × (等級-1) + 玩家分配點數 + 技能的基礎屬性加成（ADD，再 SCALAR）</li>
  *   <li>衍生數值 = 公式(基礎屬性)</li>
  *   <li>衍生數值的技能加成：先加總 ADD，再乘上 SCALAR 總和</li>
+ *   <li>最後夾在公式的 min／max 之間（技能加成不能突破上限）</li>
  * </ol>
  */
 public final class StatCalculator {
@@ -43,6 +44,14 @@ public final class StatCalculator {
     }
 
     public static Result compute(PlayerProfile.Snapshot s, RpgClass cls, SkillTree tree, Formulas formulas) {
+        return compute(s, cls, tree, formulas, java.util.List.of());
+    }
+
+    /**
+     * @param extra 技能以外的屬性修飾：裝備詞綴與強化、暫時增益（buff）。與技能修飾一起加總。
+     */
+    public static Result compute(PlayerProfile.Snapshot s, RpgClass cls, SkillTree tree, Formulas formulas,
+                                 java.util.List<StatModifier> extra) {
         Map<PrimaryAttribute, Double> addPrimary = new EnumMap<>(PrimaryAttribute.class);
         Map<PrimaryAttribute, Double> scalarPrimary = new EnumMap<>(PrimaryAttribute.class);
         Map<DerivedStat, Double> addDerived = new EnumMap<>(DerivedStat.class);
@@ -64,6 +73,18 @@ public final class StatCalculator {
             }
         }
 
+        if (extra != null) {
+            for (StatModifier m : extra) {
+                if (m.primary().isPresent()) {
+                    var target = m.operation() == StatModifier.Operation.ADD ? addPrimary : scalarPrimary;
+                    target.merge(m.primary().get(), m.amount(), Double::sum);
+                } else if (m.derived().isPresent()) {
+                    var target = m.operation() == StatModifier.Operation.ADD ? addDerived : scalarDerived;
+                    target.merge(m.derived().get(), m.amount(), Double::sum);
+                }
+            }
+        }
+
         Map<PrimaryAttribute, Double> primary = new EnumMap<>(PrimaryAttribute.class);
         for (PrimaryAttribute a : PrimaryAttribute.values()) {
             double base = cls == null ? 0.0 : cls.baseValue(a, s.level());
@@ -74,9 +95,11 @@ public final class StatCalculator {
 
         Map<DerivedStat, Double> derived = new EnumMap<>(DerivedStat.class);
         for (DerivedStat d : DerivedStat.values()) {
-            double value = formulas.get(d).evaluate(primary);
+            Formulas.Derived formula = formulas.get(d);
+            double value = formula.evaluate(primary);
             value = (value + addDerived.getOrDefault(d, 0.0)) * (1.0 + scalarDerived.getOrDefault(d, 0.0));
-            derived.put(d, value);
+            // 技能加成之後再夾一次：上限（例如暴擊率 0.75、減傷 0.8）對技能加成同樣有效
+            derived.put(d, formula.clamp(value));
         }
         return new Result(primary, derived);
     }

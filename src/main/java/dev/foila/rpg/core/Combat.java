@@ -3,7 +3,7 @@ package dev.foila.rpg.core;
 /**
  * 戰鬥結算（純函式，隨機數由呼叫端注入以便測試）。
  *
- * <p>命中機率 = 命中 ÷ (命中 + 迴避)，並夾在設定的上下限之間。
+ * <p>命中機率 = 命中 ÷ (命中 + 迴避)，並夾在設定的上下限之間；迴避機率另有上限（{@code max-evade-chance}）。
  * 傷害 = 原版基礎傷害 × (1 + 增傷% [+ 遠程加成]) × (暴擊時 暴擊倍率) × (1 − 減傷%)。
  * 物防由原版護甲值處理（DEF 映射到 Minecraft 的護甲），此處不重複計算。
  */
@@ -36,7 +36,50 @@ public final class Combat {
         public static final Outcome MISS = new Outcome(false, false, 0.0);
     }
 
+    /** 一次傷害事件要怎麼處理。 */
+    public enum Plan {
+        /** 完整結算：命中與迴避、暴擊、增傷、減傷。 */
+        FULL,
+        /** 只套用被攻擊玩家的減傷（爆炸、魔法等非攻擊傷害打到玩家）。 */
+        REDUCTION_ONLY,
+        /** 不介入，保留原版傷害（怪打怪、非攻擊傷害打到怪物）。 */
+        VANILLA
+    }
+
     private Combat() {
+    }
+
+    /**
+     * 決定傷害事件的處理方式。
+     *
+     * <ul>
+     *   <li>雙方都不是玩家（怪打怪，例如苦力怕炸到殭屍、骷髏射到苦力怕）：{@link Plan#VANILLA}。</li>
+     *   <li>攻擊（近戰、投射物）且至少一方是玩家：{@link Plan#FULL}。</li>
+     *   <li>非攻擊（爆炸、魔法…）打到玩家：{@link Plan#REDUCTION_ONLY}，不擲迴避與暴擊。</li>
+     *   <li>非攻擊打到怪物：{@link Plan#VANILLA}。</li>
+     * </ul>
+     */
+    public static Plan plan(boolean attackerIsPlayer, boolean victimIsPlayer, DamageKind kind) {
+        if (!attackerIsPlayer && !victimIsPlayer) {
+            return Plan.VANILLA;
+        }
+        if (kind != null && kind.isAttack()) {
+            return Plan.FULL;
+        }
+        return victimIsPlayer ? Plan.REDUCTION_ONLY : Plan.VANILLA;
+    }
+
+    /** 只套用減傷（不擲命中、不暴擊、不加增傷）。 */
+    public static double reduceOnly(Actor defender, double baseDamage) {
+        double reduction = Math.min(1.0, Math.max(0.0, defender.damageReduction()));
+        return Math.max(0.0, baseDamage * (1.0 - reduction));
+    }
+
+    /** 命中機率（已套用上下限與迴避上限）。 */
+    public static double hitChance(Actor attacker, Actor defender, Formulas.CombatRules rules) {
+        double total = attacker.accuracy() + defender.evasion();
+        double hitChance = total <= 0 ? rules.maxHitChance() : attacker.accuracy() / total;
+        return Math.min(rules.maxHitChance(), Math.max(rules.effectiveMinHitChance(), hitChance));
     }
 
     /**
@@ -47,10 +90,8 @@ public final class Combat {
      */
     public static Outcome resolve(Actor attacker, Actor defender, Formulas.CombatRules rules,
                                   double baseDamage, boolean ranged, double rollHit, double rollCrit) {
-        double total = attacker.accuracy() + defender.evasion();
-        double hitChance = total <= 0 ? rules.maxHitChance() : attacker.accuracy() / total;
-        hitChance = Math.min(rules.maxHitChance(), Math.max(rules.minHitChance(), hitChance));
-        if (rollHit >= hitChance) {
+        double chance = hitChance(attacker, defender, rules);
+        if (rollHit >= chance) {
             return Outcome.MISS;
         }
         boolean crit = rollCrit < Math.min(1.0, Math.max(0.0, attacker.critRate()));

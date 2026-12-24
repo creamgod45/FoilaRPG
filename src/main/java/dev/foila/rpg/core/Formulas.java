@@ -34,11 +34,24 @@ public final class Formulas {
             for (Map.Entry<PrimaryAttribute, Double> e : coefficients.entrySet()) {
                 value += e.getValue() * primary.getOrDefault(e.getKey(), 0.0);
             }
+            return clamp(value);
+        }
+
+        /** 夾在這個數值的 min 與 max 之間（技能加成之後也要再夾一次，否則加成會超過上限）。 */
+        public double clamp(double value) {
+            if (Double.isNaN(value)) {
+                return min;
+            }
             return Math.min(max, Math.max(min, value));
         }
     }
 
-    /** 戰鬥結算的全域常數（命中與迴避的換算、非玩家單位的預設值）。 */
+    /**
+     * 戰鬥結算的全域常數（命中與迴避的換算、非玩家單位的預設值）。
+     *
+     * @param maxEvadeChance 迴避（閃避）機率上限：不論迴避多高，被攻擊方最多只能閃掉這個比例的攻擊。
+     *                       實際命中下限 = max(minHitChance, 1 − maxEvadeChance)。
+     */
     public record CombatRules(
             double minHitChance,
             double maxHitChance,
@@ -46,12 +59,30 @@ public final class Formulas {
             double mobEvasion,
             double mobCritRate,
             double mobCritDamage,
-            double aggroPerDamage
+            double aggroPerDamage,
+            double maxEvadeChance
     ) {
+        /** 預設的迴避上限（config.yml 的 combat.max-evade-chance）。 */
+        public static final double DEFAULT_MAX_EVADE_CHANCE = 0.4;
+
         public CombatRules {
             if (minHitChance < 0 || maxHitChance > 1 || minHitChance > maxHitChance) {
                 throw new IllegalArgumentException("命中機率範圍必須介於 0 與 1 之間，且 min <= max");
             }
+            if (maxEvadeChance < 0 || maxEvadeChance > 1) {
+                throw new IllegalArgumentException("combat.max-evade-chance 必須介於 0 與 1 之間");
+            }
+        }
+
+        /** 不另設迴避上限（只受 minHitChance 限制）。保留給舊的呼叫端與測試。 */
+        public CombatRules(double minHitChance, double maxHitChance, double mobAccuracy, double mobEvasion,
+                           double mobCritRate, double mobCritDamage, double aggroPerDamage) {
+            this(minHitChance, maxHitChance, mobAccuracy, mobEvasion, mobCritRate, mobCritDamage, aggroPerDamage, 1.0);
+        }
+
+        /** 實際的命中下限：最低命中與迴避上限取較嚴格者。 */
+        public double effectiveMinHitChance() {
+            return Math.min(maxHitChance, Math.max(minHitChance, 1.0 - maxEvadeChance));
         }
     }
 
