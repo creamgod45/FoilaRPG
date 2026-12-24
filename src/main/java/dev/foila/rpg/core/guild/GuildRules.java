@@ -59,6 +59,12 @@ public record GuildRules(
         return level >= maxLevel ? -1 : upgradeContribution.get(level - 1);
     }
 
+    /** 公會資金與貢獻總和都達到升下一級的門檻（已滿級回傳 false）。升級仍要有人下 /fg upgrade，因為會花掉公會資金。 */
+    public boolean upgradeReady(int level, long fundsCents, long totalContribution) {
+        long cost = upgradeCost(level);
+        return cost >= 0 && fundsCents >= cost && totalContribution >= upgradeContributionNeeded(level);
+    }
+
     /** 存入 cents 得到的貢獻點（以元計，無條件捨去）。 */
     public long contributionFor(long cents) {
         return (long) Math.floor(cents / 100.0 * contributionPerCoin);

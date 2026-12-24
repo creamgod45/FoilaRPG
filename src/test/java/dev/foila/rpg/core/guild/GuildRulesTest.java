@@ -26,6 +26,15 @@ class GuildRulesTest {
     }
 
     @Test
+    void upgradeReadyNeedsBothThresholds() {
+        Assertions.assertTrue(RULES.upgradeReady(1, 10_010_000, 100_100), "資金和貢獻都超過門檻");
+        Assertions.assertTrue(RULES.upgradeReady(1, 500_000, 2000), "剛好等於門檻");
+        Assertions.assertFalse(RULES.upgradeReady(1, 499_999, 5000), "資金差 1 分");
+        Assertions.assertFalse(RULES.upgradeReady(1, 900_000, 1999), "貢獻差 1 點");
+        Assertions.assertFalse(RULES.upgradeReady(10, Long.MAX_VALUE, Long.MAX_VALUE), "已滿級");
+    }
+
+    @Test
     void dailyWithdrawLimit() {
         Assertions.assertEquals(Long.MAX_VALUE, RULES.withdrawLeft(GuildRank.LEADER, 99_999_999));
         Assertions.assertEquals(300_000L, RULES.withdrawLeft(GuildRank.OFFICER, 200_000));

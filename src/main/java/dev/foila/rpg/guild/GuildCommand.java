@@ -149,12 +149,29 @@ public final class GuildCommand implements CommandExecutor, TabCompleter {
         }
         Guild g = guild.get();
         p.sendMessage(Component.text("［" + g.tag() + "］" + g.name() + "　等級 " + g.level() + "　成員 " + g.members().size()
-                + "/" + guilds.rules().maxMembers(g.level()) + "　資金 " + Money.toDecimal(g.fundsCents())
+                + "/" + guilds.rules().maxMembers(g.level()) + "　資金 " + guilds.money(g.fundsCents())
                 + "　貢獻總和 " + g.totalContribution(), NamedTextColor.GOLD));
         long nextCost = guilds.rules().upgradeCost(g.level());
         if (nextCost >= 0) {
-            p.sendMessage(Component.text("升到 " + (g.level() + 1) + " 級：公會資金 " + Money.toDecimal(nextCost)
-                    + "，貢獻總和 " + guilds.rules().upgradeContributionNeeded(g.level()), NamedTextColor.GRAY));
+            long need = guilds.rules().upgradeContributionNeeded(g.level());
+            p.sendMessage(Component.text("升到 " + (g.level() + 1) + " 級：公會資金 " + guilds.money(nextCost)
+                    + "（升級時扣除），貢獻總和 " + need + "（不扣除）", NamedTextColor.GRAY));
+            if (guilds.rules().upgradeReady(g.level(), g.fundsCents(), g.totalContribution())) {
+                p.sendMessage(Component.text(g.can(p.getUniqueId(), GuildPerm.UPGRADE)
+                        ? "已達標，輸入 /fg upgrade 升級"
+                        : "已達標，請會長或有升級權限的人輸入 /fg upgrade 升級", NamedTextColor.GREEN));
+            } else {
+                List<String> missing = new ArrayList<>();
+                if (g.fundsCents() < nextCost) {
+                    missing.add("資金差 " + guilds.money(nextCost - g.fundsCents()));
+                }
+                if (g.totalContribution() < need) {
+                    missing.add("貢獻差 " + (need - g.totalContribution()));
+                }
+                p.sendMessage(Component.text("還沒達標：" + String.join("，", missing), NamedTextColor.GRAY));
+            }
+        } else {
+            p.sendMessage(Component.text("已是最高等級", NamedTextColor.GRAY));
         }
         List<Guild.Member> members = new ArrayList<>(g.members().values());
         members.sort(Comparator.comparing(Guild.Member::rank).thenComparing(Guild.Member::name));

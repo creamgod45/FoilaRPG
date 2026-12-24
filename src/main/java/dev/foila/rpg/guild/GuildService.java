@@ -130,7 +130,8 @@ public final class GuildService {
         };
     }
 
-    private String money(long cents) {
+    /** 以公會貨幣的名稱格式化金額（例如「100100.00 金幣」）。 */
+    public String money(long cents) {
         var c = economy.currencies().get(settings.currency());
         return c == null ? String.valueOf(Money.toDecimal(cents)) : Money.format(cents, c.singular(), c.plural());
     }
@@ -359,8 +360,12 @@ public final class GuildService {
                     return Msg.fail((ex != null ? "存款失敗（資料庫錯誤）" : describe(r.status())) + "，錢已退回");
                 }
                 r.guild().ifPresent(this::put);
+                String hint = r.guild().filter(after -> rules().upgradeReady(after.level(), after.fundsCents(),
+                        after.totalContribution()))
+                        .map(after -> "。已達升 " + (after.level() + 1) + " 級門檻，會長或有升級權限的人用 /fg upgrade 升級")
+                        .orElse("");
                 return Msg.ok("存入 " + money(cents) + "，獲得 " + contribution + " 貢獻點。公會資金："
-                        + money(r.guild().map(Guild::fundsCents).orElse(0L)));
+                        + money(r.guild().map(Guild::fundsCents).orElse(0L)) + hint);
             });
         });
     }
