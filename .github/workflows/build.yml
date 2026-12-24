@@ -138,17 +138,20 @@ jobs:
           PUBLISH: ${{ github.event.inputs.publish == 'true' }}
           BRANCH: ${{ github.ref_name }}
         run: |
+          # 發行版名稱：遞增的 build 編號（本工作流程的執行次數）＋台北時間，不用 commit 雜湊
           short="${GITHUB_SHA::7}"
-          tag="v${VERSION}-${short}"
-          jar="dist/FoilaRPG-${VERSION}-${short}.jar"
+          build="${{ github.run_number }}"
+          stamp="$(TZ=Asia/Taipei date +%Y%m%d-%H%M)"
+          tag="build-${build}-${stamp}"
+          jar="dist/FoilaRPG-${VERSION}-build-${build}-${stamp}.jar"
           mv "dist/FoilaRPG-${VERSION}.jar" "$jar"
-          notes="測試版：${BRANCH} 分支的 ${short}。只在測試伺服器使用。
+          notes="測試版 build ${build}（${stamp} 台北時間）：${BRANCH} 分支的 ${short}。
           需要 Folia 26.3 與 PostgreSQL；config.yml 會在啟動時自動升級（會先備份）。
           資料庫結構遷移預設為手動模式：啟動後用 /foiladb status、/foiladb migrate。"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$jar" --clobber
           else
-            flags=(--prerelease --target "$GITHUB_SHA" --title "FoilaRPG ${VERSION} (${short})" --notes "$notes")
+            flags=(--prerelease --target "$GITHUB_SHA" --title "FoilaRPG ${VERSION} build ${build} (${stamp})" --notes "$notes")
             if [ "$PUBLISH" != "true" ]; then
               flags+=(--draft)
             fi
