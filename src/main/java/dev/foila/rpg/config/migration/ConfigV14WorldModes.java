@@ -60,7 +60,7 @@ public final class ConfigV14WorldModes extends ConfigMigration {
         section.put("default", "rpg");
         section.put("groups", groups);
         section.put("modes", modes);
-        cfg.set("world-modes", section);
+        cfg.createSection("world-modes", section);
         cfg.setComments("world-modes", List.of(
                 "世界模式（v14 新增）：每個背包群組是 rpg（冷兵器 RPG 世界）或 city（末日城市）。",
                 "city 不能選職業、學或放技能，也不帶 RPG 的職業與技能加成；屬性點保留，只有 attributes 列出的屬性生效。",
