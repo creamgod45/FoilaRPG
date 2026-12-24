@@ -16,6 +16,7 @@ import java.util.Optional;
  * /foilapack：
  * <ul>
  *   <li>get：重新下載材質包（玩家，foila.use）</li>
+ *   <li>back：線上推送前被送到安全點的玩家，回到原位置（foila.use，限時一次）</li>
  *   <li>status：目前設定、清單、各站成功失敗次數（foila.admin.pack）</li>
  *   <li>reload：重讀 resourcepack.yml 與清單</li>
  *   <li>source [auto|auto-backup|primary|backup] [push]：切換下載來源並寫回設定；加 push 立即推給線上玩家</li>
@@ -46,6 +47,14 @@ public final class PackCommand implements TabExecutor {
             }
             service.schedule(p, 1L);
             service.tell(sender, "正在重新送出材質包", NamedTextColor.GREEN);
+            return true;
+        }
+        if (sub.equals("back")) {
+            if (sender instanceof Player p) {
+                service.back(p);
+            } else {
+                service.tell(sender, "只有玩家能用 back", NamedTextColor.RED);
+            }
             return true;
         }
         if (!sender.hasPermission(ADMIN)) {
@@ -93,11 +102,11 @@ public final class PackCommand implements TabExecutor {
                         service.tell(sender, "找不到線上玩家：" + args[1], NamedTextColor.RED);
                         return true;
                     }
-                    service.schedule(target, 1L);
+                    service.push(target);
                     service.tell(sender, "已排入推送給 " + target.getName(), NamedTextColor.GREEN);
                 }
             }
-            default -> service.tell(sender, "用法：/foilapack <get|status|reload|source [來源] [push]|push <all|玩家>>",
+            default -> service.tell(sender, "用法：/foilapack <get|back|status|reload|source [來源] [push]|push <all|玩家>>",
                     NamedTextColor.RED);
         }
         return true;
@@ -109,6 +118,7 @@ public final class PackCommand implements TabExecutor {
         boolean admin = sender.hasPermission(ADMIN);
         if (args.length == 1) {
             out.add("get");
+            out.add("back");
             if (admin) {
                 out.addAll(List.of("status", "reload", "source", "push"));
             }

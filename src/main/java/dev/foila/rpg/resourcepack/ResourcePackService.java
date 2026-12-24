@@ -4,8 +4,16 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -26,6 +34,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,6 +74,7 @@ public final class ResourcePackService implements Listener {
     private final Map<PackSource.Site, AtomicInteger> failed = new EnumMap<>(PackSource.Site.class);
     private final AtomicInteger declined = new AtomicInteger();
     private volatile ScheduledTask refreshTask;
+    private final ReturnTickets<Location> tickets = new ReturnTickets<>();
 
     private ResourcePackService(Plugin plugin, Logger log, PackSettings settings) {
         this.plugin = plugin;
@@ -172,7 +183,7 @@ public final class ResourcePackService implements Listener {
             if (before == null) {
                 for (Player p : Bukkit.getOnlinePlayers()) {
                     if (!sentPack.containsKey(p.getUniqueId())) {
-                        schedule(p, 1L);
+                        push(p);
                     }
                 }
             } else if (changed && s.autoPushNewBuild()) {
@@ -228,23 +239,28 @@ public final class ResourcePackService implements Listener {
 
     // ---- 推送 ----
 
-    /** 推給全部線上玩家（任何執行緒）。 */
+    /** 推給全部線上玩家（任何執行緒）。會先送到安全點（safe-teleport）。 */
     public int pushAll() {
         int n = 0;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            schedule(p, 1L);
+            push(p);
             n++;
         }
         return n;
     }
 
-    /** 排到玩家自己的執行緒送出（任何執行緒）。 */
-    public void schedule(Player player, long delayTicks) {
-        player.getScheduler().runDelayed(plugin, t -> send(player), null, Math.max(1L, delayTicks));
+    /** 推給一位線上玩家（任何執行緒）。會先送到安全點（safe-teleport）。 */
+    public void push(Player player) {
+        player.getScheduler().runDelayed(plugin, t -> send(player, true), null, 1L);
     }
 
-    /** 只能在玩家自己的執行緒上呼叫。 */
-    private void send(Player player) {
+    /** 排到玩家自己的執行緒送出，不傳送（任何執行緒）。玩家自己 /foilapack get 時用。 */
+    public void schedule(Player player, long delayTicks) {
+        player.getScheduler().runDelayed(plugin, t -> send(player, false), null, Math.max(1L, delayTicks));
+    }
+
+    /** 只能在玩家自己的執行緒上呼叫。safety = 送出前先送到安全點。 */
+    private void send(Player player, boolean safety) {
         PackSettings s = settings;
         PackManifest m = manifest.get();
         if (!s.enabled() || m == null || !player.isOnline()) {
@@ -255,12 +271,127 @@ public final class ResourcePackService implements Listener {
             log.warning("材質包 build " + m.build() + " 沒有 " + s.source().key() + " 可用的下載網址，未送給 " + player.getName());
             return;
         }
+        Location target = safety && s.safety().enabled() && tickets.get(player.getUniqueId()).isEmpty()
+                ? safeTarget(player, s.safety()) : null;
+        if (target == null) {
+            sendNow(player, m, sites);
+            return;
+        }
+        Location origin = player.getLocation();
+        UUID worldId = origin.getWorld().getUID();
+        player.teleportAsync(target).whenComplete((ok, ex) -> player.getScheduler().run(plugin, t -> {
+            if (Boolean.TRUE.equals(ok)) {
+                tickets.issue(player.getUniqueId(), origin, worldId);
+                player.sendMessage(Component.text("材質包更新中，先帶你到附近的安全區。載入完成後可以在聊天室點按鈕回到原位置。",
+                        NamedTextColor.YELLOW));
+                player.getScheduler().runDelayed(plugin, t2 -> openReturn(player),
+                        null, s.safety().maxLoadSeconds() * 20L);
+            } else if (ex != null) {
+                log.warning("推材質包前傳送 " + player.getName() + " 到安全點失敗：" + ex.getMessage());
+            }
+            sendNow(player, m, sites);
+        }, null));
+    }
+
+    private void sendNow(Player player, PackManifest m, java.util.List<PackSource.Site> sites) {
         UUID id = m.packId();
         UUID old = sentPack.put(player.getUniqueId(), id);
         if (old != null && !old.equals(id)) {
             player.removeResourcePacks(old);
         }
         sendAttempt(player, new PackPolicy.Attempt(id, sites, 0), m);
+    }
+
+    // ---- 安全點與返回 ----
+
+    /** 要傳送去的安全點；不需要或不適合傳送時為 null。只能在玩家自己的執行緒上呼叫。 */
+    private Location safeTarget(Player player, SafeTeleport st) {
+        if (player.isDead() || player.isInsideVehicle() || player.getGameMode() == GameMode.SPECTATOR) {
+            return null;
+        }
+        Location here = player.getLocation();
+        World world = here.getWorld();
+        Optional<SafeTeleport.Point> point = st.nearest(world.getName(), here.getX(), here.getY(), here.getZ());
+        if (point.isPresent()) {
+            SafeTeleport.Point p = point.get();
+            return st.alreadySafe(p, here.getX(), here.getY(), here.getZ()) ? null
+                    : new Location(world, p.x(), p.y(), p.z(), p.yaw(), p.pitch());
+        }
+        if (st.noPoint() == SafeTeleport.NoPoint.SKIP) {
+            return null;
+        }
+        Location spawn = world.getSpawnLocation();
+        SafeTeleport.Point sp = new SafeTeleport.Point(spawn.getX(), spawn.getY(), spawn.getZ(), 0, 0);
+        return st.alreadySafe(sp, here.getX(), here.getY(), here.getZ()) ? null : spawn;
+    }
+
+    /** 材質包載入結束（或等太久）：開放返回並在聊天室放按鈕。只能在玩家自己的執行緒上呼叫。 */
+    private void openReturn(Player player) {
+        if (!player.isOnline()) {
+            return;
+        }
+        int secs = settings.safety().returnSeconds();
+        if (!tickets.open(player.getUniqueId(), System.currentTimeMillis(), secs * 1000L)) {
+            return;
+        }
+        String within = secs % 60 == 0 ? (secs / 60) + " 分鐘" : secs + " 秒";
+        player.sendMessage(Component.text("材質包處理完畢。", NamedTextColor.GREEN)
+                .append(Component.text("[點這裡回到剛才的位置]", NamedTextColor.AQUA)
+                        .clickEvent(ClickEvent.runCommand("/foilapack back"))
+                        .hoverEvent(HoverEvent.showText(Component.text("回到推送材質包前的位置（只能用一次）"))))
+                .append(Component.text("（" + within + "內有效，也可以輸入 /foilapack back）", NamedTextColor.GRAY)));
+    }
+
+    /** /foilapack back：回到推送前的位置（任何執行緒）。 */
+    public void back(Player player) {
+        player.getScheduler().run(plugin, t -> {
+            UUID id = player.getUniqueId();
+            ReturnTickets.Check c = tickets.check(id, player.getWorld().getUID(), System.currentTimeMillis());
+            switch (c) {
+                case NONE -> tell(player, "沒有可以返回的位置", NamedTextColor.GRAY);
+                case LOADING -> tell(player, "材質包還在載入，載入完成後再返回", NamedTextColor.YELLOW);
+                case EXPIRED -> tell(player, "返回期限已經過了", NamedTextColor.GRAY);
+                case OTHER_WORLD -> tell(player, "你已經換了世界，不能返回原位置", NamedTextColor.GRAY);
+                case OK -> {
+                    Location origin = tickets.get(id).orElseThrow().origin();
+                    Bukkit.getRegionScheduler().execute(plugin, origin, () -> {
+                        boolean safe = isSafe(origin);
+                        player.getScheduler().run(plugin, t2 -> {
+                            if (!safe) {
+                                tell(player, "原位置現在不安全（例如半空中或岩漿旁），所以沒有傳送", NamedTextColor.RED);
+                                return;
+                            }
+                            if (tickets.check(id, player.getWorld().getUID(), System.currentTimeMillis())
+                                    != ReturnTickets.Check.OK) {
+                                return;
+                            }
+                            tickets.consume(id);
+                            player.teleportAsync(origin).thenAccept(ok -> {
+                                if (!Boolean.TRUE.equals(ok)) {
+                                    tell(player, "傳送失敗，請再試一次", NamedTextColor.RED);
+                                    tickets.issue(id, origin, origin.getWorld().getUID());
+                                    tickets.open(id, System.currentTimeMillis(), settings.safety().returnSeconds() * 1000L);
+                                }
+                            });
+                        }, null);
+                    });
+                }
+            }
+        }, null);
+    }
+
+    private static final Set<Material> HAZARDS = Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE,
+            Material.MAGMA_BLOCK, Material.CAMPFIRE, Material.SOUL_CAMPFIRE, Material.CACTUS,
+            Material.SWEET_BERRY_BUSH, Material.POWDER_SNOW, Material.WITHER_ROSE);
+
+    /** 腳和頭的位置可以站人、腳下是實心方塊、附近沒有岩漿火焰。只能在該位置的區域執行緒上呼叫。 */
+    private static boolean isSafe(Location l) {
+        Block feet = l.getBlock();
+        Block head = feet.getRelative(BlockFace.UP);
+        Block below = feet.getRelative(BlockFace.DOWN);
+        return feet.isPassable() && head.isPassable() && below.getType().isSolid()
+                && !HAZARDS.contains(feet.getType()) && !HAZARDS.contains(head.getType())
+                && !HAZARDS.contains(below.getType());
     }
 
     private void sendAttempt(Player player, PackPolicy.Attempt attempt, PackManifest m) {
@@ -285,8 +416,11 @@ public final class ResourcePackService implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        if (settings.enabled() && manifest.get() != null) {
-            schedule(event.getPlayer(), settings.joinDelayTicks());
+        PackSettings s = settings;
+        if (s.enabled() && manifest.get() != null) {
+            boolean safety = s.safety().onJoin();
+            Player p = event.getPlayer();
+            p.getScheduler().runDelayed(plugin, t -> send(p, safety), null, s.joinDelayTicks());
         }
     }
 
@@ -294,6 +428,7 @@ public final class ResourcePackService implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         pending.remove(event.getPlayer().getUniqueId());
         sentPack.remove(event.getPlayer().getUniqueId());
+        tickets.clear(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -312,6 +447,7 @@ public final class ResourcePackService implements Listener {
             case PackPolicy.Done done -> {
                 pending.remove(player.getUniqueId());
                 loaded.get(current.site()).incrementAndGet();
+                player.getScheduler().run(plugin, t -> openReturn(player), null);
             }
             case PackPolicy.Retry retry -> {
                 failed.get(current.site()).incrementAndGet();
@@ -334,6 +470,9 @@ public final class ResourcePackService implements Listener {
                     log.warning(player.getName() + " 的材質包所有站都失敗（最後是" + s.label(current.site()) + "，" + status + "）");
                 }
                 react(player, react, s);
+                if (react.reaction() != PackPolicy.Reaction.KICK) {
+                    player.getScheduler().run(plugin, t -> openReturn(player), null);
+                }
             }
         }
     }

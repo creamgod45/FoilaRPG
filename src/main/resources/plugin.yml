@@ -45,8 +45,8 @@ commands:
     usage: /foilaguild <create|info|invite|accept|leave|kick|rank|perm|deposit|withdraw|upgrade|disband|ledger>
     permission: foila.use
   foilapack:
-    description: 材質包：重新下載（get）；管理員查看狀態、重讀清單、切換下載來源、推送
-    usage: /foilapack <get|status|reload|source [auto|auto-backup|primary|backup] [push]|push <all|玩家>>
+    description: 材質包：重新下載（get）、推送後回到原位置（back）；管理員查看狀態、重讀清單、切換下載來源、推送
+    usage: /foilapack <get|back|status|reload|source [auto|auto-backup|primary|backup] [push]|push <all|玩家>>
     permission: foila.use
 permissions:
   foila.use:

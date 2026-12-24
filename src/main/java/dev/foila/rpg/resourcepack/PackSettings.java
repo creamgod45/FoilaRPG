@@ -25,11 +25,13 @@ import java.util.Locale;
  * @param primaryLabel        主站名稱（顯示用）
  * @param backupLabel         備援名稱（顯示用）
  * @param messages            給玩家看的訊息
+ * @param safety              線上推送前先送到安全點（safe-teleport）
  */
 public record PackSettings(boolean enabled, String primaryManifest, String backupManifest, int timeoutSeconds,
                            int refreshMinutes, boolean autoPushNewBuild, PackSource source, boolean required,
                            String prompt, PackPolicy.Reaction onDecline, PackPolicy.Reaction onFail,
-                           int joinDelayTicks, String primaryLabel, String backupLabel, Messages messages) {
+                           int joinDelayTicks, String primaryLabel, String backupLabel, Messages messages,
+                           SafeTeleport safety) {
 
     /**
      * @param kickDeclined 拒絕時踢出的原因
@@ -65,6 +67,7 @@ public record PackSettings(boolean enabled, String primaryManifest, String backu
             throw new IllegalArgumentException("resourcepack.yml 設定錯誤：" + String.join("；", problems));
         }
         prompt = prompt == null ? "" : prompt;
+        safety = safety == null ? SafeTeleport.DISABLED : safety;
         primaryLabel = primaryLabel == null || primaryLabel.isBlank() ? "主站" : primaryLabel;
         backupLabel = backupLabel == null || backupLabel.isBlank() ? "備援" : backupLabel;
     }
@@ -76,7 +79,7 @@ public record PackSettings(boolean enabled, String primaryManifest, String backu
     public PackSettings withSource(PackSource newSource) {
         return new PackSettings(enabled, primaryManifest, backupManifest, timeoutSeconds, refreshMinutes,
                 autoPushNewBuild, newSource, required, prompt, onDecline, onFail, joinDelayTicks, primaryLabel,
-                backupLabel, messages);
+                backupLabel, messages, safety);
     }
 
     /** 讀 resourcepack.yml。數值不合法時丟出 IllegalArgumentException。 */
@@ -85,6 +88,11 @@ public record PackSettings(boolean enabled, String primaryManifest, String backu
         PackSource source = PackSource.parse(sourceText).orElseThrow(() -> new IllegalArgumentException(
                 "resourcepack.yml 的 source 只能是 " + String.join("、", PackSource.keys()) + "：" + sourceText));
         Messages d = Messages.DEFAULTS;
+        List<String> safetyProblems = new ArrayList<>();
+        SafeTeleport safety = SafeTeleport.load(c, safetyProblems);
+        if (!safetyProblems.isEmpty()) {
+            throw new IllegalArgumentException("resourcepack.yml 設定錯誤：" + String.join("；", safetyProblems));
+        }
         return new PackSettings(
                 c.getBoolean("enabled", false),
                 c.getString("manifest.primary", ""),
@@ -104,7 +112,8 @@ public record PackSettings(boolean enabled, String primaryManifest, String backu
                         c.getString("messages.kick-declined", d.kickDeclined()),
                         c.getString("messages.kick-failed", d.kickFailed()),
                         c.getString("messages.warn-declined", d.warnDeclined()),
-                        c.getString("messages.warn-failed", d.warnFailed())));
+                        c.getString("messages.warn-failed", d.warnFailed())),
+                safety);
     }
 
     private static PackPolicy.Reaction reaction(ConfigurationSection c, String key, String def) {
