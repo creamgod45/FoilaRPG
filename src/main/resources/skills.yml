@@ -9,6 +9,7 @@
 #   modifiers   屬性修飾；stat 可用基礎屬性（str vit agi dex int luk）或衍生數值（atk、def、crit_rate…），op 為 add 或 scalar
 #   主動與終極技能另外有：
 #   resource-cost 消耗的怒氣、能量或法力；cooldown 冷卻秒數（套用冷卻縮減前）
+#   tags        技能標籤（選填，例如 [fire]、[frost]、[holy]）。EliteMobs 的 Boss 腳本可以用它判斷怕火、免疫嘲諷等反應
 #   effects     效果組件，依序執行：
 #     damage     {scale: atk|matk|hp|none, multiplier, flat, magic: true|false, target: single|area|cone, radius, range}
 #     heal       {scale: matk|hp|atk|none, multiplier, flat, target: self|allies, radius}
@@ -59,6 +60,7 @@ skills:
     name: 挑釁怒吼
     description: "周圍 8 格怪物轉而攻擊你，回復 10 怒氣"
     type: active
+    tags: [taunt]
     branch: guard
     tier: 2
     cost: 2
@@ -410,6 +412,7 @@ skills:
     name: 絆索陷阱
     description: "在準心位置放置 10 秒的陷阱，踩到的敵人被大幅緩速"
     type: active
+    tags: [trap]
     branch: survival
     tier: 1
     cost: 1
@@ -436,6 +439,7 @@ skills:
     name: 毒箭
     description: "對準心目標造成傷害並中毒 5 秒"
     type: active
+    tags: [poison]
     branch: survival
     tier: 2
     cost: 2
@@ -478,6 +482,7 @@ skills:
     name: 爆裂陷阱
     description: "1.5 秒後在準心位置爆炸"
     type: ultimate
+    tags: [fire, trap]
     branch: survival
     tier: 4
     cost: 5
@@ -616,6 +621,7 @@ skills:
     name: 捕獸夾
     description: "放置 12 秒的捕獸夾，踩到幾乎無法移動"
     type: active
+    tags: [trap]
     branch: trapper
     tier: 1
     level: 30
@@ -632,6 +638,7 @@ skills:
     name: 火球術
     description: "對準心目標造成 160% 魔攻的魔法傷害"
     type: active
+    tags: [fire]
     branch: fire
     tier: 1
     cost: 1
@@ -657,6 +664,7 @@ skills:
     name: 烈焰波
     description: "對前方扇形 6 格造成魔法傷害"
     type: active
+    tags: [fire]
     branch: fire
     tier: 2
     cost: 2
@@ -694,6 +702,7 @@ skills:
     name: 隕石
     description: "1.5 秒後隕石落在準心位置"
     type: ultimate
+    tags: [fire]
     branch: fire
     tier: 4
     cost: 5
@@ -708,6 +717,7 @@ skills:
     name: 寒冰箭
     description: "魔法傷害並緩速 3 秒"
     type: active
+    tags: [frost]
     branch: frost
     tier: 1
     cost: 1
@@ -735,6 +745,7 @@ skills:
     name: 冰霜新星
     description: "凍結周圍 5 格敵人"
     type: active
+    tags: [frost]
     branch: frost
     tier: 2
     cost: 2
@@ -750,6 +761,7 @@ skills:
     name: 寒冰屏障
     description: "6 秒減傷 +30%，並獲得吸收護盾"
     type: active
+    tags: [frost]
     branch: frost
     tier: 2
     cost: 2
@@ -777,6 +789,7 @@ skills:
     name: 暴風雪
     description: "在準心位置降下 6 秒暴風雪"
     type: ultimate
+    tags: [frost]
     branch: frost
     tier: 4
     cost: 5
@@ -816,6 +829,7 @@ skills:
     name: 秘法飛彈
     description: "對 30 格內的準心目標造成 200% 魔攻傷害"
     type: active
+    tags: [arcane]
     branch: arcane
     tier: 2
     cost: 2
@@ -857,6 +871,7 @@ skills:
     name: 時間扭曲
     description: "10 格內隊友 10 秒攻速與移速提升"
     type: ultimate
+    tags: [arcane]
     branch: arcane
     tier: 4
     cost: 5
@@ -886,6 +901,7 @@ skills:
     name: 連鎖閃電
     description: "閃電打中周圍 6 格所有敵人"
     type: active
+    tags: [lightning]
     branch: elementalist
     tier: 1
     level: 30
@@ -914,6 +930,7 @@ skills:
     name: 時間凝滯
     description: "周圍 5 格敵人幾乎靜止並虛弱 4 秒"
     type: active
+    tags: [arcane]
     branch: chronomancer
     tier: 1
     level: 30
@@ -1091,6 +1108,7 @@ skills:
     name: 懲擊
     description: "對準心目標造成 150% 魔攻的魔法傷害"
     type: active
+    tags: [holy]
     branch: smite
     tier: 1
     cost: 1
@@ -1116,6 +1134,7 @@ skills:
     name: 聖火
     description: "灼燒周圍 5 格敵人並使其虛弱"
     type: active
+    tags: [fire, holy]
     branch: smite
     tier: 2
     cost: 2
@@ -1153,6 +1172,7 @@ skills:
     name: 審判
     description: "1 秒後在準心位置降下審判"
     type: ultimate
+    tags: [holy]
     branch: smite
     tier: 4
     cost: 5
@@ -1209,6 +1229,7 @@ skills:
     name: 妖術
     description: "詛咒目標：魔法傷害、虛弱並緩速 8 秒"
     type: active
+    tags: [arcane, curse]
     branch: hexer
     tier: 1
     level: 30

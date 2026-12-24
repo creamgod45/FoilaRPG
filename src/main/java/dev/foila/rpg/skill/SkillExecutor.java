@@ -1,5 +1,6 @@
 package dev.foila.rpg.skill;
 
+import dev.foila.rpg.api.event.FoilaSkillHitEvent;
 import dev.foila.rpg.core.Combat;
 import dev.foila.rpg.core.DerivedStat;
 import dev.foila.rpg.core.Formulas;
@@ -114,7 +115,7 @@ public final class SkillExecutor {
         switch (e) {
             case SkillEffect.Damage d -> {
                 for (LivingEntity t : enemies(caster, d.target(), d.radius(), d.range())) {
-                    hit(caster, t, d, stats);
+                    hit(caster, skill, t, d, stats);
                 }
             }
             case SkillEffect.Heal h -> {
@@ -138,14 +139,18 @@ public final class SkillExecutor {
                     return;
                 }
                 PotionEffect effect = new PotionEffect(type, p.seconds() * 20, p.amplifier());
-                List<LivingEntity> targets = new ArrayList<>();
                 if (p.target() == SkillEffect.Target.SELF || p.target() == SkillEffect.Target.ALLIES) {
-                    targets.addAll(allies(caster, p.target(), p.radius()));
+                    for (LivingEntity t : allies(caster, p.target(), p.radius())) {
+                        runOn(t, () -> t.addPotionEffect(effect));
+                    }
                 } else {
-                    targets.addAll(enemies(caster, p.target(), p.radius(), p.range()));
-                }
-                for (LivingEntity t : targets) {
-                    runOn(t, () -> t.addPotionEffect(effect));
+                    for (LivingEntity t : enemies(caster, p.target(), p.radius(), p.range())) {
+                        runOn(t, () -> {
+                            if (!Double.isNaN(fireHit(caster, skill, t, FoilaSkillHitEvent.Effect.DEBUFF, false, 0, p.effect()))) {
+                                t.addPotionEffect(effect);
+                            }
+                        });
+                    }
                 }
             }
             case SkillEffect.Buff b -> {
@@ -158,7 +163,11 @@ public final class SkillExecutor {
             case SkillEffect.Taunt t -> {
                 for (LivingEntity mob : enemies(caster, SkillEffect.Target.AREA, t.radius(), t.radius())) {
                     if (mob instanceof Mob m) {
-                        runOn(m, () -> m.setTarget(caster));
+                        runOn(m, () -> {
+                            if (!Double.isNaN(fireHit(caster, skill, m, FoilaSkillHitEvent.Effect.TAUNT, false, 0, null))) {
+                                m.setTarget(caster);
+                            }
+                        });
                     }
                 }
                 caster.getWorld().spawnParticle(Particle.ANGRY_VILLAGER, caster.getEyeLocation(), 6, 0.5, 0.3, 0.5);
@@ -174,7 +183,8 @@ public final class SkillExecutor {
 
     // ---- 傷害與治療 ----
 
-    private void hit(Player caster, LivingEntity target, SkillEffect.Damage d, StatCalculator.Result stats) {
+    private void hit(Player caster, SkillTree.Skill skill, LivingEntity target, SkillEffect.Damage d,
+                     StatCalculator.Result stats) {
         Formulas formulas = profiles.formulas();
         double scale = switch (d.scale()) {
             case ATK -> stats.derived(DerivedStat.ATK);
@@ -197,8 +207,13 @@ public final class SkillExecutor {
         if (d.magic() && defStats != null) {
             dmg *= 1.0 - SkillMath.magicReduction(defStats.derived(DerivedStat.MDEF));
         }
-        final double finalDamage = dmg;
+        final double rolledDamage = dmg;
         runOn(target, () -> {
+            double finalDamage = fireHit(caster, skill, target, FoilaSkillHitEvent.Effect.DAMAGE, d.magic(),
+                    rolledDamage, null);
+            if (Double.isNaN(finalDamage)) {
+                return;
+            }
             SkillDamage.deal(target, caster, finalDamage, d.magic());
             skills.onSkillHit(caster);
             target.getWorld().spawnParticle(o.crit() ? Particle.CRIT : Particle.SWEEP_ATTACK,
@@ -271,12 +286,12 @@ public final class SkillExecutor {
                 task.cancel();
                 return;
             }
-            pulse(owner, at, z, stats);
+            pulse(owner, skill, at, z, stats);
         }, delayTicks, periodTicks);
     }
 
     /** 在效果位置的區域執行緒上執行；施法者可能在別的區域，所以只讀它的 UUID 與事先取好的數值。 */
-    private void pulse(Player caster, Location at, SkillEffect.Zone z, StatCalculator.Result stats) {
+    private void pulse(Player caster, SkillTree.Skill skill, Location at, SkillEffect.Zone z, StatCalculator.Result stats) {
         World w = at.getWorld();
         w.spawnParticle(Particle.WITCH, at, 20, z.radius() / 2, 0.2, z.radius() / 2, 0.01);
         Collection<Entity> near = nearby(at, z.radius());
@@ -290,7 +305,7 @@ public final class SkillExecutor {
                 switch (inner) {
                     case SkillEffect.Damage d -> {
                         if (enemy) {
-                            zoneHit(caster, le, d, stats);
+                            zoneHit(caster, skill, le, d, stats);
                         }
                     }
                     case SkillEffect.Heal h -> {
@@ -301,7 +316,8 @@ public final class SkillExecutor {
                     case SkillEffect.Potion p -> {
                         boolean forAllies = p.target() == SkillEffect.Target.ALLIES || p.target() == SkillEffect.Target.SELF;
                         PotionEffectType type = potionType(p.effect());
-                        if (type != null && (forAllies ? ally : enemy)) {
+                        if (type != null && (forAllies ? ally : enemy) && (forAllies
+                                || !Double.isNaN(fireHit(caster, skill, le, FoilaSkillHitEvent.Effect.DEBUFF, false, 0, p.effect())))) {
                             le.addPotionEffect(new PotionEffect(type, p.seconds() * 20, p.amplifier()));
                         }
                     }
@@ -327,7 +343,8 @@ public final class SkillExecutor {
      * {@code damage(x, caster)}（會讀寫施法者的狀態）。傷害已經在這裡算好，以魔法傷害（無來源實體）結算，
      * 仇恨與擊殺歸屬不計給施法者。
      */
-    private void zoneHit(Player caster, LivingEntity target, SkillEffect.Damage d, StatCalculator.Result stats) {
+    private void zoneHit(Player caster, SkillTree.Skill skill, LivingEntity target, SkillEffect.Damage d,
+                         StatCalculator.Result stats) {
         double scale = switch (d.scale()) {
             case ATK -> stats.derived(DerivedStat.ATK);
             case MATK -> stats.derived(DerivedStat.MATK);
@@ -347,6 +364,10 @@ public final class SkillExecutor {
         double dmg = o.damage();
         if (defStats != null) {
             dmg *= 1.0 - SkillMath.magicReduction(defStats.derived(DerivedStat.MDEF));
+        }
+        dmg = fireHit(caster, skill, target, FoilaSkillHitEvent.Effect.DAMAGE, true, dmg, null);
+        if (Double.isNaN(dmg)) {
+            return;
         }
         if (Bukkit.isOwnedByCurrentRegion(caster)) {
             SkillDamage.deal(target, caster, dmg, true);
@@ -428,6 +449,24 @@ public final class SkillExecutor {
             return true;
         }
         return e instanceof Mob m && caster.equals(m.getTarget());
+    }
+
+    /**
+     * 觸發 {@link FoilaSkillHitEvent}（必須在目標的區域執行緒上呼叫），讓 Boss 腳本等監聽者取消或改寫這次效果。
+     *
+     * @return 監聽者改寫後的傷害；被取消時回傳 {@link Double#NaN}。沒有監聽者時直接回傳原傷害，不建立事件。
+     */
+    static double fireHit(Player caster, SkillTree.Skill skill, LivingEntity target, FoilaSkillHitEvent.Effect effect,
+                          boolean magic, double damage, String potion) {
+        if (FoilaSkillHitEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return damage;
+        }
+        Player owned = Bukkit.isOwnedByCurrentRegion(caster) ? caster : null;
+        FoilaSkillHitEvent event = new FoilaSkillHitEvent(owned, caster.getUniqueId(), target, skill.id(),
+                skill.classId(), skill.branch(), skill.active() == null ? Set.of() : skill.active().tags(),
+                effect, magic, damage, potion);
+        Bukkit.getPluginManager().callEvent(event);
+        return event.isCancelled() ? Double.NaN : event.getDamage();
     }
 
     /** 目標屬於目前區域就直接做，否則排進目標自己的實體排程器。 */

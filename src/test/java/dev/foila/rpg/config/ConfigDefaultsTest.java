@@ -69,6 +69,9 @@ class ConfigDefaultsTest {
                 reg.all().stream().map(RpgClass::id).collect(Collectors.toSet()), parents);
         Assertions.assertEquals(88, tree.all().size());
         Assertions.assertEquals(1, tree.maxUltimates());
+        Assertions.assertEquals(Set.of("fire"), tree.find("fireball").orElseThrow().active().tags(), "技能標籤");
+        Assertions.assertEquals(Set.of("fire", "holy"), tree.find("holy_fire").orElseThrow().active().tags());
+        Assertions.assertEquals(Set.of(), tree.find("heavy_strike").orElseThrow().active().tags(), "沒寫標籤就是空的");
         for (String cls : List.of("warrior", "ranger", "mage", "priest")) {
             List<SkillTree.Skill> own = tree.forClass(cls);
             Assertions.assertEquals(3, own.stream().map(SkillTree.Skill::branch).distinct().count(), cls + " 三條分支");

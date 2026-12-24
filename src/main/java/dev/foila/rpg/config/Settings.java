@@ -677,7 +677,7 @@ public record Settings(
                         continue;
                     }
                     active = new dev.foila.rpg.core.ActiveSkill(s.getDouble("resource-cost", 0),
-                            s.getDouble("cooldown", 0), effects);
+                            s.getDouble("cooldown", 0), effects, new java.util.HashSet<>(s.getStringList("tags")));
                 }
                 skills.add(new SkillTree.Skill(
                         id,
