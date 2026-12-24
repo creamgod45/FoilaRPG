@@ -45,6 +45,12 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
     private final WorldGroupsRef groups;
     private final Set<String> currencies;
     private final Logger log;
+    /** 世界模式（world-modes）：和世界分組一起重新載入與顯示。沒有設定時不處理。 */
+    private volatile dev.foila.rpg.world.WorldModes modes;
+
+    public void setWorldModes(dev.foila.rpg.world.WorldModes modes) {
+        this.modes = modes;
+    }
 
     /** @param currencies 已設定的貨幣代號（新增貨幣要重開，重新載入不能加） */
     public WorldGroupsCommand(Plugin plugin, WorldGroupsRef groups, Set<String> currencies, Logger log) {
@@ -104,7 +110,9 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
         List<String> lines = new ArrayList<>();
         lines.add("預設背包群組 " + g.defaultInventory() + "，預設錢包 " + g.defaultWallet());
         for (Map.Entry<String, List<String>> e : g.inventoryEntries().entrySet()) {
-            lines.add("背包群組 " + e.getKey() + "：" + e.getValue() + " → 錢包 " + g.walletOfInventoryGroup(e.getKey()));
+            dev.foila.rpg.world.WorldModes wm = modes;
+            lines.add("背包群組 " + e.getKey() + "：" + e.getValue() + " → 錢包 " + g.walletOfInventoryGroup(e.getKey())
+                    + (wm == null ? "" : "，模式 " + wm.rules().modeOfGroup(e.getKey()).id()));
         }
         lines.add("已載入的世界：");
         for (World w : Bukkit.getWorlds()) {
@@ -113,8 +121,10 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
         send(sender, lines, NamedTextColor.WHITE);
     }
 
-    private static String describe(WorldGroups.Match m) {
-        return m.world() + " → 背包 " + m.inventoryGroup() + "、錢包 " + m.wallet() + "（" + m.reason() + "）"
+    private String describe(WorldGroups.Match m) {
+        dev.foila.rpg.world.WorldModes wm = modes;
+        String mode = wm == null ? "" : "、模式 " + wm.rules().modeOfGroup(m.inventoryGroup()).id();
+        return m.world() + " → 背包 " + m.inventoryGroup() + "、錢包 " + m.wallet() + mode + "（" + m.reason() + "）"
                 + (m.unclassified() ? " ⚠ 沒有歸類" : "");
     }
 
@@ -122,10 +132,15 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
         File file = new File(plugin.getDataFolder(), "config.yml");
         Bukkit.getAsyncScheduler().runNow(plugin, task -> {
             WorldGroups next;
+            dev.foila.rpg.world.WorldModeRules nextModes = null;
+            dev.foila.rpg.world.WorldModes wm = modes;
             try {
                 YamlConfiguration cfg = new YamlConfiguration();
                 cfg.load(file);
                 next = WorldGroupsConfig.load(cfg, currencies);
+                if (wm != null) {
+                    nextModes = dev.foila.rpg.world.WorldModeConfig.load(cfg, next.inventoryGroups());
+                }
             } catch (Exception ex) {
                 log.warning("重新載入世界分組失敗，維持原本的分組：" + ex.getMessage());
                 send(sender, List.of("重新載入失敗，維持原本的分組：" + ex.getMessage()), NamedTextColor.RED);
@@ -133,6 +148,9 @@ public final class WorldGroupsCommand implements CommandExecutor, TabCompleter, 
             }
             WorldGroups before = groups.get();
             groups.set(next);
+            if (wm != null && nextModes != null) {
+                wm.reload(nextModes);
+            }
             List<String> lines = new ArrayList<>();
             lines.add("世界分組已重新載入（" + sender.getName() + "）");
             for (World w : Bukkit.getWorlds()) {

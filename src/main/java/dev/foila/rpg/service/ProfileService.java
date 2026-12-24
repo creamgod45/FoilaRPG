@@ -60,6 +60,9 @@ public final class ProfileService {
     /** 技能以外的屬性修飾來源（裝備、暫時增益），由技能與裝備服務啟用後設定。 */
     private volatile java.util.function.Function<UUID, java.util.List<dev.foila.rpg.core.StatModifier>> extraModifiers =
             id -> java.util.List.of();
+    /** 玩家目前世界模式的屬性規則（城市不帶職業與技能）；沒有設定時全部生效。 */
+    private volatile java.util.function.Function<UUID, dev.foila.rpg.core.ModeProfile> modeProfile =
+            id -> dev.foila.rpg.core.ModeProfile.FULL;
     /** 屬性重算後的通知（例如更新法力上限）。 */
     private volatile java.util.function.BiConsumer<UUID, StatCalculator.Result> onRecompute = (id, r) -> { };
 
@@ -79,6 +82,17 @@ public final class ProfileService {
     /** 設定技能以外的屬性修飾來源（裝備、增益）。 */
     public void setExtraModifiers(java.util.function.Function<UUID, java.util.List<dev.foila.rpg.core.StatModifier>> f) {
         this.extraModifiers = f == null ? id -> java.util.List.of() : f;
+    }
+
+    /** 設定世界模式的屬性規則來源（任何執行緒都會呼叫）。 */
+    public void setModeProfile(java.util.function.Function<UUID, dev.foila.rpg.core.ModeProfile> f) {
+        this.modeProfile = f == null ? id -> dev.foila.rpg.core.ModeProfile.FULL : f;
+    }
+
+    /** 玩家目前所在模式的屬性規則。 */
+    public dev.foila.rpg.core.ModeProfile modeProfile(UUID uuid) {
+        dev.foila.rpg.core.ModeProfile m = modeProfile.apply(uuid);
+        return m == null ? dev.foila.rpg.core.ModeProfile.FULL : m;
     }
 
     public void setOnRecompute(java.util.function.BiConsumer<UUID, StatCalculator.Result> listener) {
@@ -266,7 +280,8 @@ public final class ProfileService {
 
     private StatCalculator.Result recompute(PlayerProfile.Snapshot snap) {
         RpgClass cls = snap.classId() == null ? null : classes.find(snap.classId()).orElse(null);
-        return StatCalculator.compute(snap, cls, skills, formulas, extraModifiers.apply(snap.uuid()));
+        return StatCalculator.compute(snap, cls, skills, formulas, extraModifiers.apply(snap.uuid()),
+                modeProfile(snap.uuid()));
     }
 
     public Optional<RpgClass> currentClass(PlayerProfile profile) {

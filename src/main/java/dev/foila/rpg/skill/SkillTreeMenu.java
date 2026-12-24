@@ -130,6 +130,10 @@ public final class SkillTreeMenu {
         if (profile == null) {
             return;
         }
+        if (!profiles.modeProfile(p.getUniqueId()).skills()) {
+            Theme.error(p, "這個世界不能學或設定技能，請回到 RPG 世界");
+            return;
+        }
         if (profile.unlocked().contains(k.id())) {
             if (!k.type().castable()) {
                 return;

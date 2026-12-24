@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 13）
+# FoilaRPG 設定（config-version 14）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 13
+config-version: 14
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -181,6 +181,31 @@ world-groups:
     rpg: [rpg]
     # 加了 city-pvp 背包群組又要共用城市幣時，寫成 city: [city, city-pvp]
     city: [city]
+
+# 世界模式：每個背包群組是 rpg（冷兵器 RPG 世界）或 city（末日城市）。模式跟著背包群組走。
+# city 不能選職業、學或放技能，也不帶 RPG 那邊的職業與技能加成（包括被動）；屬性點保留，但只有 attributes 列出的屬性生效，
+# 其餘屬性在城市當作 0，到 RPG 世界又會回來。zero-derived 列出的衍生數值在這個模式固定為 0（城市的魔力上限是 0）。
+# CityGen、EliteMobs 透過 FoilaRPG 的 WorldModeService 查詢目前是哪種模式，不要各自用世界名稱判斷。
+# 改完執行 /foilagroups reload 立即生效；/foilagroups 會顯示每個背包群組的模式。
+world-modes:
+  # 沒有列在 groups 的背包群組用這個模式
+  default: rpg
+  # 背包群組: 模式（rpg 或 city）
+  groups:
+    rpg: rpg
+    city: city
+  modes:
+    rpg:
+      classes: true
+      skills: true
+      attributes: [str, vit, agi, dex, int, luk]
+      zero-derived: []
+    city:
+      classes: false
+      skills: false
+      # 體能類：力量（近戰攻擊、負重）、體力（生命、防禦）、敏捷（移動速度、攻速、迴避）
+      attributes: [str, vit, agi]
+      zero-derived: [mp, matk, cooldown_reduction]
 
 world-inventories:
   enabled: false

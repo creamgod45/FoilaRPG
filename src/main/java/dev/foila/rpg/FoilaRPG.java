@@ -98,6 +98,7 @@ public final class FoilaRPG extends JavaPlugin {
     private SkillTree skills;
     private WorldInventorySettings worldInventorySettings = WorldInventorySettings.DISABLED;
     private WorldGroupsRef worldGroups;
+    private dev.foila.rpg.world.WorldModes worldModes;
     private WorldInventoryService worldInventories;
     private BagSettings bagSettings = BagSettings.DISABLED;
     private BagService bags;
@@ -133,7 +134,18 @@ public final class FoilaRPG extends JavaPlugin {
             getCommand("foilagroups").setExecutor(groupsCmd);
             getCommand("foilagroups").setTabCompleter(groupsCmd);
             getServer().getPluginManager().registerEvents(groupsCmd, this);
+            // 世界模式（RPG 世界／末日城市）：跟著背包群組走；不依賴資料庫，啟用時就註冊給其他插件查詢
+            worldModes = new dev.foila.rpg.world.WorldModes(this, worldGroups,
+                    dev.foila.rpg.world.WorldModeConfig.load(getConfig(), worldGroups.get().inventoryGroups()), getLogger());
+            groupsCmd.setWorldModes(worldModes);
+            getServer().getPluginManager().registerEvents(worldModes, this);
+            getServer().getServicesManager().register(dev.foila.rpg.api.WorldModeService.class, worldModes, this,
+                    ServicePriority.Normal);
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                worldModes.track(online);
+            }
             groupsCmd.logLoadedWorlds();
+            logWorldModes();
             bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
             GameModeSwitcherSettings switcherSettings = GameModeSwitcherSettings.load(getConfig());
             classes = new RpgClass.Registry(settings.classes());
@@ -313,6 +325,7 @@ public final class FoilaRPG extends JavaPlugin {
 
         AttributeApplier applier = new AttributeApplier(this);
         profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
+        profiles.setModeProfile(worldModes::profileOf);
         boss = new BossService(this, settings.boss(), profiles, applier);
 
         getServer().getPluginManager().registerEvents(
@@ -346,6 +359,8 @@ public final class FoilaRPG extends JavaPlugin {
         dev.foila.rpg.skill.SkillExecutor skillExecutor =
                 new dev.foila.rpg.skill.SkillExecutor(this, profiles, skillService, getLogger());
         skillService.setExecutor(skillExecutor);
+        skillService.setSkillsEnabledInWorld(worldModes::skillsEnabled);
+        worldModes.setSwitchHandler(this::onWorldModeSwitch);
         startVfx(skillExecutor);
         dev.foila.rpg.gear.EquipmentService equipment = new dev.foila.rpg.gear.EquipmentService(gearSettings,
                 new dev.foila.rpg.gear.GearItems(this), profiles);
@@ -373,6 +388,7 @@ public final class FoilaRPG extends JavaPlugin {
 
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap(), skillService, economy);
         cmd.setMenu(new dev.foila.rpg.skill.SkillTreeMenu(dev.foila.editor.Editors.install(this), profiles));
+        cmd.setWorldModes(worldModes);
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
 
@@ -391,6 +407,44 @@ public final class FoilaRPG extends JavaPlugin {
         }
         getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
                 + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
+    }
+
+    /** 把每種模式的規則與各背包群組的模式寫進 log。 */
+    private void logWorldModes() {
+        dev.foila.rpg.world.WorldModeRules r = worldModes.rules();
+        for (dev.foila.rpg.api.WorldMode m : dev.foila.rpg.api.WorldMode.values()) {
+            dev.foila.rpg.core.ModeProfile p = r.profile(m);
+            getLogger().info("世界模式 " + m.id() + "（" + m.displayName() + "）：職業" + (p.classes() ? "開" : "關")
+                    + "、技能" + (p.skills() ? "開" : "關") + "、生效屬性 " + p.attributes()
+                    + (p.zeroDerived().isEmpty() ? "" : "、固定為 0：" + p.zeroDerived()));
+        }
+        for (String g : worldGroups.get().inventoryGroups()) {
+            getLogger().info("背包群組 " + g + " → 模式 " + r.modeOfGroup(g).id());
+        }
+    }
+
+    /** 玩家換到另一種模式的世界（在玩家的執行緒上）：不能用技能的模式先清掉技能狀態，再重算屬性並提示。 */
+    private void onWorldModeSwitch(Player p, dev.foila.rpg.api.WorldMode from, dev.foila.rpg.api.WorldMode to) {
+        dev.foila.rpg.core.ModeProfile profile = worldModes.profile(to);
+        if (skillService != null && !profile.skills()) {
+            skillService.leaveSkillWorld(p);
+        }
+        if (profiles != null) {
+            profiles.refreshStats(p);
+        }
+        StringBuilder sb = new StringBuilder("進入" + to.displayName() + "：");
+        if (!profile.classes() || !profile.skills()) {
+            sb.append("職業與技能在這裡不生效，");
+        } else {
+            sb.append("職業與技能生效，");
+        }
+        sb.append("生效屬性 ");
+        java.util.StringJoiner j = new java.util.StringJoiner("、");
+        for (dev.foila.rpg.core.PrimaryAttribute a : profile.attributes()) {
+            j.add(a.displayName());
+        }
+        sb.append(j);
+        p.sendMessage(Component.text(sb.toString(), NamedTextColor.GOLD));
     }
 
     /** 公會基礎（guild.yml）。啟動時把全部公會載入記憶體；之後的變更走 GuildService 的單一寫入路徑。 */

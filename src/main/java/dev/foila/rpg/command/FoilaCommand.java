@@ -36,6 +36,28 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
     private final dev.foila.rpg.skill.SkillService skillService;
     private final dev.foila.rpg.economy.EconomyService economy;
     private dev.foila.rpg.skill.SkillTreeMenu menu;
+    /** 世界模式：城市不能選職業、學或放技能，只能分配體能類屬性。沒有設定時不限制。 */
+    private volatile dev.foila.rpg.world.WorldModes modes;
+
+    public void setWorldModes(dev.foila.rpg.world.WorldModes modes) {
+        this.modes = modes;
+    }
+
+    /** 職業與技能相關的子指令在這個模式能不能用；不能用時告訴玩家並回傳 false。 */
+    private boolean classAndSkillAllowed(Player p, boolean skill) {
+        dev.foila.rpg.world.WorldModes m = modes;
+        if (m == null) {
+            return true;
+        }
+        dev.foila.rpg.api.WorldMode mode = m.modeOf(p.getWorld().getName());
+        dev.foila.rpg.core.ModeProfile profile = m.profile(mode);
+        if (skill ? profile.skills() : profile.classes()) {
+            return true;
+        }
+        p.sendMessage(Component.text(mode.displayName() + "不能" + (skill ? "學或放技能" : "選職業或轉職")
+                + "，請回到 RPG 世界再操作", NamedTextColor.RED));
+        return false;
+    }
 
     /** 技能樹 GUI（共用編輯器函式庫）。 */
     public void setMenu(dev.foila.rpg.skill.SkillTreeMenu menu) {
@@ -64,25 +86,43 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "status" -> requirePlayer(sender, this::status);
-            case "class" -> requirePlayer(sender, p -> chooseClass(p, args));
+            case "class" -> requirePlayer(sender, p -> {
+                if (classAndSkillAllowed(p, false)) {
+                    chooseClass(p, args);
+                }
+            });
             case "attr" -> requirePlayer(sender, p -> spendAttribute(p, args));
             case "skills" -> requirePlayer(sender, p -> {
                 if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {
-                    resetSkills(p, args.length >= 3 && args[2].equalsIgnoreCase("confirm"));
+                    if (classAndSkillAllowed(p, true)) {
+                        resetSkills(p, args.length >= 3 && args[2].equalsIgnoreCase("confirm"));
+                    }
                 } else {
                     listSkills(p);
                 }
             });
-            case "unlock" -> requirePlayer(sender, p -> unlock(p, args));
-            case "advance" -> requirePlayer(sender, p -> advance(p, args));
+            case "unlock" -> requirePlayer(sender, p -> {
+                if (classAndSkillAllowed(p, true)) {
+                    unlock(p, args);
+                }
+            });
+            case "advance" -> requirePlayer(sender, p -> {
+                if (classAndSkillAllowed(p, false)) {
+                    advance(p, args);
+                }
+            });
             case "menu" -> requirePlayer(sender, p -> {
-                if (menu != null) {
+                if (menu != null && classAndSkillAllowed(p, true)) {
                     menu.open(p);
                 }
             });
-            case "bind" -> requirePlayer(sender, p -> bind(p, args));
+            case "bind" -> requirePlayer(sender, p -> {
+                if (classAndSkillAllowed(p, true)) {
+                    bind(p, args);
+                }
+            });
             case "mode" -> requirePlayer(sender, p -> {
-                if (skillService != null) {
+                if (skillService != null && classAndSkillAllowed(p, true)) {
                     skillService.toggleMode(p);
                 }
             });
@@ -118,6 +158,14 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         PlayerProfile.Snapshot s = opt.get().snapshot();
         String className = s.classId() == null ? "未選擇" : profiles.classes().find(s.classId())
                 .map(RpgClass::name).orElse(s.classId());
+        dev.foila.rpg.world.WorldModes wm = modes;
+        dev.foila.rpg.api.WorldMode mode = wm == null ? null : wm.modeOf(p.getWorld().getName());
+        dev.foila.rpg.core.ModeProfile mp = wm == null ? dev.foila.rpg.core.ModeProfile.FULL : wm.profile(mode);
+        if (mode != null) {
+            p.sendMessage(Component.text("目前在" + mode.displayName()
+                    + (mp.classes() && mp.skills() ? "：職業與技能生效" : "：職業與技能不生效，只有標 ✔ 的屬性生效"),
+                    NamedTextColor.GOLD));
+        }
         p.sendMessage(Component.text("職業：" + className + "　等級：" + s.level() + "/" + levelCap
                 + "　經驗：" + s.xp() + "　技能點：" + s.skillPoints() + "　屬性點：" + s.attributePoints(),
                 NamedTextColor.AQUA));
@@ -127,7 +175,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         }
         StringBuilder primary = new StringBuilder("基礎：");
         for (PrimaryAttribute a : PrimaryAttribute.values()) {
-            primary.append(a.name()).append(' ').append(fmt(r.primary(a))).append("　");
+            primary.append(a.name()).append(' ').append(fmt(r.primary(a)));
+            if (mode != null && mp.attributes().size() < PrimaryAttribute.values().length) {
+                primary.append(mp.active(a) ? " ✔" : "（已分配 " + s.allocated().getOrDefault(a, 0) + "，這裡不生效）");
+            }
+            primary.append("　");
         }
         p.sendMessage(Component.text(primary.toString().trim(), NamedTextColor.GRAY));
         p.sendMessage(Component.text(
@@ -150,6 +202,15 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         if (attr.isEmpty()) {
             p.sendMessage(Component.text("未知的基礎屬性：" + args[1], NamedTextColor.RED));
             return;
+        }
+        dev.foila.rpg.world.WorldModes wm = modes;
+        if (wm != null) {
+            dev.foila.rpg.api.WorldMode mode = wm.modeOf(p.getWorld().getName());
+            if (!wm.profile(mode).active(attr.get())) {
+                p.sendMessage(Component.text(attr.get().displayName() + "在" + mode.displayName()
+                        + "不生效，請到 RPG 世界再分配（點數會保留）", NamedTextColor.RED));
+                return;
+            }
         }
         if (profiles.spendAttribute(p, attr.get())) {
             p.sendMessage(Component.text("已提升 " + attr.get().name() + "（" + attr.get().displayName() + "）",

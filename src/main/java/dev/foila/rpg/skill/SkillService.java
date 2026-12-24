@@ -64,6 +64,8 @@ public final class SkillService {
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
     private final List<java.util.function.Consumer<Player>> tickHooks = new CopyOnWriteArrayList<>();
     private SkillExecutor executor;
+    /** 世界模式：這個世界能不能用技能（城市不能）。沒有設定時不限制。 */
+    private volatile java.util.function.Predicate<String> skillsEnabledInWorld = w -> true;
 
     public SkillService(Plugin plugin, ProfileService profiles, SkillSystemSettings settings,
                         Function<String, String> inventoryGroupOfWorld, Logger log) {
@@ -72,6 +74,11 @@ public final class SkillService {
         this.settings = settings;
         this.inventoryGroupOfWorld = inventoryGroupOfWorld;
         this.log = log;
+    }
+
+    /** 設定世界模式的技能開關（WorldModeService#skillsEnabled）。 */
+    public void setSkillsEnabledInWorld(java.util.function.Predicate<String> gate) {
+        this.skillsEnabledInWorld = gate == null ? w -> true : gate;
     }
 
     public void setExecutor(SkillExecutor executor) {
@@ -122,10 +129,20 @@ public final class SkillService {
         return st != null && st.mode;
     }
 
-    /** 這個世界能不能用技能（只看背包群組，例如冷兵器 RPG 世界 rpg）。 */
+    /** 這個世界能不能用技能：世界模式要開放技能（城市不行），而且背包群組在 skill-system.allowed-groups 裡。 */
     public boolean allowedIn(Player player) {
-        return settings.enabled()
-                && settings.allowedGroups().contains(inventoryGroupOfWorld.apply(player.getWorld().getName()));
+        String world = player.getWorld().getName();
+        return settings.enabled() && skillsEnabledInWorld.test(world)
+                && settings.allowedGroups().contains(inventoryGroupOfWorld.apply(world));
+    }
+
+    /** 換到不能用技能的模式（城市）：離開技能模式、清掉技能給的暫時增益。在玩家的執行緒上呼叫，之後由呼叫端重算屬性。 */
+    public void leaveSkillWorld(Player player) {
+        exitMode(player);
+        State st = states.get(player.getUniqueId());
+        if (st != null) {
+            st.buffs.clear();
+        }
     }
 
     /** 切換技能模式；回傳切換後的狀態。不能用技能的世界一律回到一般模式。 */
@@ -318,13 +335,14 @@ public final class SkillService {
             }
             long now = System.currentTimeMillis();
             StatCalculator.Result stats = profiles.derived(player.getUniqueId()).orElse(null);
-            if (stats != null && profiles.get(player.getUniqueId()).map(PlayerProfile::classId).isPresent()) {
+            boolean allowed = allowedIn(player);
+            // 不能用技能的世界（城市）資源不回復也不消退；法力上限在那裡是 0
+            if (allowed && stats != null && profiles.get(player.getUniqueId()).map(PlayerProfile::classId).isPresent()) {
                 pool(player, st, stats).tick(1.0, now, settings.resources());
             }
             if (st.buffs.removeIf(b -> b.expiresAt() <= now)) {
                 profiles.refreshStats(player);
             }
-            boolean allowed = allowedIn(player);
             if (st.mode && !allowed) {
                 st.mode = false;
             }

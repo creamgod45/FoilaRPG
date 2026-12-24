@@ -47,7 +47,8 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
             new ConfigV10ClientGameModeSwitcher(),
             new ConfigV11SplitCurrencies(),
             new ConfigV12WorldGroups(),
-            new ConfigV13ClassesAndSkillSystem()));
+            new ConfigV13ClassesAndSkillSystem(),
+            new ConfigV14WorldModes()));
 
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(

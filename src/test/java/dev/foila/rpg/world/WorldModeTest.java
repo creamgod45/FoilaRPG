@@ -1,0 +1,139 @@
+package dev.foila.rpg.world;
+
+import dev.foila.rpg.api.WorldMode;
+import dev.foila.rpg.config.Settings;
+import dev.foila.rpg.config.migration.ConfigV14WorldModes;
+import dev.foila.rpg.config.migration.ConfigMigration;
+import dev.foila.rpg.core.DerivedStat;
+import dev.foila.rpg.core.ModeProfile;
+import dev.foila.rpg.core.PlayerProfile;
+import dev.foila.rpg.core.PrimaryAttribute;
+import dev.foila.rpg.core.RpgClass;
+import dev.foila.rpg.core.SkillTree;
+import dev.foila.rpg.core.StatCalculator;
+import dev.foila.rpg.core.StatModifier;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/** 世界模式：城市不帶職業與技能、只有體能類屬性生效；設定讀取與 v14 遷移。 */
+class WorldModeTest {
+
+    private static YamlConfiguration resource(String name) throws Exception {
+        try (var in = WorldModeTest.class.getClassLoader().getResourceAsStream(name)) {
+            Assertions.assertNotNull(in, "找不到資源 " + name);
+            return YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void cityIgnoresClassSkillsAndMagicAttributes() throws Exception {
+        Settings s = Settings.load(resource("config.yml"), Map.of("FOILA_DB_PASSWORD", "test-only"));
+        RpgClass.Registry reg = new RpgClass.Registry(s.classes());
+        RpgClass mage = reg.find("mage").orElseThrow();
+        // 一個有屬性加成的被動技能（任何職業都可以，只要有修飾）
+        SkillTree tree = new SkillTree(List.of(new SkillTree.Skill("test_passive", "mage", "測試被動", 1, List.of(),
+                List.of(new StatModifier("str", StatModifier.Operation.ADD, 7),
+                        new StatModifier("mp", StatModifier.Operation.ADD, 100)))),
+                reg.all().stream().map(RpgClass::id).collect(Collectors.toSet()));
+        PlayerProfile.Snapshot snap = new PlayerProfile.Snapshot(UUID.randomUUID(), "a", "mage", 10, 0L, 0, 0,
+                Map.of(PrimaryAttribute.STR, 3, PrimaryAttribute.AGI, 2, PrimaryAttribute.INT, 5,
+                        PrimaryAttribute.LUK, 4), Set.of("test_passive"));
+        List<StatModifier> extra = List.of(new StatModifier("int", StatModifier.Operation.ADD, 10),
+                new StatModifier("agi", StatModifier.Operation.ADD, 1),
+                new StatModifier("matk", StatModifier.Operation.ADD, 50));
+
+        StatCalculator.Result rpg = StatCalculator.compute(snap, mage, tree, s.formulas(), extra, ModeProfile.FULL);
+        StatCalculator.Result city = StatCalculator.compute(snap, mage, tree, s.formulas(), extra,
+                ModeProfile.CITY_DEFAULT);
+
+        // RPG：職業起始值、被動技能、裝備都算
+        Assertions.assertTrue(rpg.primary(PrimaryAttribute.INT) > 15, "法師的智力含職業起始值");
+        Assertions.assertTrue(rpg.primary(PrimaryAttribute.STR) > 10, "職業起始 + 分配 + 被動 +7");
+        Assertions.assertTrue(rpg.derived(DerivedStat.MP) > 100);
+
+        // 城市：沒有職業與技能，只有分配的體能類屬性（含裝備對它們的加成）
+        Assertions.assertEquals(3.0, city.primary(PrimaryAttribute.STR), 1e-9, "不帶職業起始值與被動");
+        Assertions.assertEquals(3.0, city.primary(PrimaryAttribute.AGI), 1e-9, "分配 2 + 裝備 1");
+        Assertions.assertEquals(0.0, city.primary(PrimaryAttribute.VIT), 1e-9);
+        Assertions.assertEquals(0.0, city.primary(PrimaryAttribute.INT), 1e-9, "智力在城市不生效");
+        Assertions.assertEquals(0.0, city.primary(PrimaryAttribute.LUK), 1e-9);
+        Assertions.assertEquals(0.0, city.primary(PrimaryAttribute.DEX), 1e-9);
+        Assertions.assertEquals(0.0, city.derived(DerivedStat.MP), 1e-9, "城市的魔力上限是 0");
+        Assertions.assertEquals(0.0, city.derived(DerivedStat.MATK), 1e-9, "魔攻與裝備的魔攻加成都不算");
+        Assertions.assertEquals(0.0, city.derived(DerivedStat.COOLDOWN_REDUCTION), 1e-9);
+        Assertions.assertEquals(20.0, city.derived(DerivedStat.HP), 1e-9, "生命照公式算（體力 0）");
+        Assertions.assertTrue(city.derived(DerivedStat.MOVE_SPEED) > 0.1, "敏捷照樣加移動速度");
+    }
+
+    @Test
+    void defaultConfigMapsGroupsToModes() throws Exception {
+        YamlConfiguration cfg = resource("config.yml");
+        WorldGroups groups = WorldGroupsConfig.load(cfg, null);
+        WorldModeRules r = WorldModeConfig.load(cfg, groups.inventoryGroups());
+        Assertions.assertEquals(WorldMode.RPG, r.modeOfGroup(groups.inventoryGroupOf("world")));
+        Assertions.assertEquals(WorldMode.CITY, r.modeOfGroup(groups.inventoryGroupOf("city")));
+        Assertions.assertEquals(WorldMode.CITY, r.modeOfGroup(groups.inventoryGroupOf("city_pvp")));
+        Assertions.assertEquals(ModeProfile.CITY_DEFAULT, r.profile(WorldMode.CITY));
+        Assertions.assertEquals(ModeProfile.FULL, r.profile(WorldMode.RPG));
+    }
+
+    @Test
+    void missingSectionGuessesCityGroupsAndBadValuesAreRejected() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        WorldModeRules guessed = WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp", "dungeon"));
+        Assertions.assertEquals(WorldMode.CITY, guessed.modeOfGroup("city-pvp"));
+        Assertions.assertEquals(WorldMode.RPG, guessed.modeOfGroup("dungeon"));
+
+        cfg.set("world-modes.default", "space");
+        cfg.set("world-modes.modes.city.attributes", List.of("str", "charm"));
+        cfg.set("world-modes.modes.city.zero-derived", List.of("hp"));
+        var ex = Assertions.assertThrows(IllegalArgumentException.class, () -> WorldModeConfig.load(cfg, Set.of("rpg")));
+        Assertions.assertTrue(ex.getMessage().contains("world-modes.default"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("charm"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("hp"), ex.getMessage());
+    }
+
+    @Test
+    void customCityProfileIsRead() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.groups.city", "city");
+        cfg.set("world-modes.modes.city.attributes", List.of("str", "vit", "agi", "dex"));
+        WorldModeRules r = WorldModeConfig.load(cfg, Set.of("rpg", "city"));
+        ModeProfile city = r.profile(WorldMode.CITY);
+        Assertions.assertFalse(city.classes(), "沒寫的鍵用城市預設");
+        Assertions.assertTrue(city.active(PrimaryAttribute.DEX));
+        Assertions.assertFalse(city.active(PrimaryAttribute.INT));
+        Assertions.assertTrue(city.zeroDerived().contains(DerivedStat.MP));
+        Assertions.assertEquals(WorldMode.RPG, r.modeOfGroup("rpg"), "沒列的群組用 default");
+    }
+
+    @Test
+    void v14MigrationWritesEveryInventoryGroup() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-groups.default-inventory", "rpg");
+        cfg.set("world-groups.inventories.city", List.of("city", "city_*"));
+        cfg.set("world-groups.inventories.city-pvp", List.of("city_pvp*"));
+        cfg.set("world-groups.inventories.arena", List.of("arena"));
+        ConfigMigration.Changes changes = new ConfigMigration.Changes();
+        new ConfigV14WorldModes().apply(cfg, changes);
+        Assertions.assertEquals("rpg", cfg.getString("world-modes.groups.rpg"));
+        Assertions.assertEquals("city", cfg.getString("world-modes.groups.city"));
+        Assertions.assertEquals("city", cfg.getString("world-modes.groups.city-pvp"));
+        Assertions.assertEquals("rpg", cfg.getString("world-modes.groups.arena"));
+        WorldModeRules r = WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp", "arena"));
+        Assertions.assertEquals(ModeProfile.CITY_DEFAULT, r.profile(WorldMode.CITY));
+
+        cfg.set("world-modes.groups.arena", "city");
+        new ConfigV14WorldModes().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals("city", cfg.getString("world-modes.groups.arena"), "已有 world-modes 不動");
+    }
+}

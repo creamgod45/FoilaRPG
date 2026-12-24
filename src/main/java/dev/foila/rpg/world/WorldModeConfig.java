@@ -1,0 +1,134 @@
+package dev.foila.rpg.world;
+
+import dev.foila.rpg.api.WorldMode;
+import dev.foila.rpg.core.DerivedStat;
+import dev.foila.rpg.core.ModeProfile;
+import dev.foila.rpg.core.PrimaryAttribute;
+import org.bukkit.configuration.ConfigurationSection;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 讀取並驗證 config.yml 的 {@code world-modes}。沒有這個區段時用 {@link WorldModeRules#DEFAULTS}
+ * （rpg 群組 = RPG 世界、city 群組 = 末日城市）。錯誤一次列出後拋出 IllegalArgumentException。
+ *
+ * <pre>
+ * world-modes:
+ *   default: rpg
+ *   groups:
+ *     rpg: rpg
+ *     city: city
+ *   modes:
+ *     city:
+ *       classes: false
+ *       skills: false
+ *       attributes: [str, vit, agi]
+ *       zero-derived: [mp, matk, cooldown_reduction]
+ * </pre>
+ */
+public final class WorldModeConfig {
+
+    private WorldModeConfig() {
+    }
+
+    /**
+     * @param inventoryGroups 已設定的背包群組（沒寫 groups 時用來推測模式）；null = 用內建預設
+     */
+    public static WorldModeRules load(ConfigurationSection root, Set<String> inventoryGroups) {
+        List<String> problems = new ArrayList<>();
+        WorldModeRules r = load(root, inventoryGroups, problems);
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException(String.join("；", problems));
+        }
+        return r;
+    }
+
+    public static WorldModeRules load(ConfigurationSection root, Set<String> inventoryGroups, List<String> problems) {
+        ConfigurationSection c = root.getConfigurationSection("world-modes");
+        if (c == null) {
+            if (inventoryGroups == null) {
+                return WorldModeRules.DEFAULTS;
+            }
+            Map<String, WorldMode> guessed = new LinkedHashMap<>();
+            for (String g : inventoryGroups) {
+                guessed.put(g, guess(g));
+            }
+            return new WorldModeRules(WorldMode.RPG, guessed, Map.of());
+        }
+        WorldMode def = mode(c.getString("default", "rpg"), "world-modes.default", problems).orElse(WorldMode.RPG);
+        Map<String, WorldMode> groups = new LinkedHashMap<>();
+        ConfigurationSection gs = c.getConfigurationSection("groups");
+        if (gs != null) {
+            for (String g : gs.getKeys(false)) {
+                // 背包群組不存在只是用不到，不算錯（刪掉群組時不會因此啟動失敗）
+                mode(gs.getString(g), "world-modes.groups." + g, problems).ifPresent(m -> groups.put(g, m));
+            }
+        } else if (inventoryGroups != null) {
+            for (String g : inventoryGroups) {
+                groups.put(g, guess(g));
+            }
+        } else {
+            groups.putAll(WorldModeRules.DEFAULTS.groupModes());
+        }
+        Map<WorldMode, ModeProfile> profiles = new EnumMap<>(WorldMode.class);
+        ConfigurationSection ms = c.getConfigurationSection("modes");
+        if (ms != null) {
+            for (String key : ms.getKeys(false)) {
+                Optional<WorldMode> m = mode(key, "world-modes.modes 的模式", problems);
+                ConfigurationSection s = ms.getConfigurationSection(key);
+                if (m.isEmpty() || s == null) {
+                    continue;
+                }
+                profiles.put(m.get(), profile(s, "world-modes.modes." + key,
+                        WorldModeRules.DEFAULTS.profile(m.get()), problems));
+            }
+        }
+        return new WorldModeRules(def, groups, profiles);
+    }
+
+    private static ModeProfile profile(ConfigurationSection s, String path, ModeProfile d, List<String> problems) {
+        Set<PrimaryAttribute> attrs = EnumSet.noneOf(PrimaryAttribute.class);
+        if (s.isList("attributes")) {
+            for (String raw : s.getStringList("attributes")) {
+                PrimaryAttribute.find(raw).ifPresentOrElse(attrs::add,
+                        () -> problems.add(path + ".attributes：未知的基礎屬性 " + raw + "（str vit agi dex int luk）"));
+            }
+        } else {
+            attrs.addAll(d.attributes());
+        }
+        Set<DerivedStat> zero = EnumSet.noneOf(DerivedStat.class);
+        if (s.isList("zero-derived")) {
+            for (String raw : s.getStringList("zero-derived")) {
+                DerivedStat.find(raw).ifPresentOrElse(zero::add,
+                        () -> problems.add(path + ".zero-derived：未知的衍生數值 " + raw));
+            }
+        } else {
+            zero.addAll(d.zeroDerived());
+        }
+        if (zero.contains(DerivedStat.HP)) {
+            problems.add(path + ".zero-derived 不能包含 hp（最大生命不能是 0）");
+            zero.remove(DerivedStat.HP);
+        }
+        return new ModeProfile(s.getBoolean("classes", d.classes()), s.getBoolean("skills", d.skills()), attrs, zero);
+    }
+
+    /** 沒寫 groups 時的推測：名稱是 city 或 city 開頭（city-pvp）的背包群組是城市，其餘是 RPG 世界。 */
+    static WorldMode guess(String group) {
+        return group != null && group.startsWith("city") ? WorldMode.CITY : WorldMode.RPG;
+    }
+
+    private static Optional<WorldMode> mode(String raw, String path, List<String> problems) {
+        Optional<WorldMode> m = WorldMode.find(raw);
+        if (m.isEmpty()) {
+            problems.add(path + " 只能是 rpg 或 city：" + raw);
+        }
+        return m;
+    }
+}
