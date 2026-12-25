@@ -54,24 +54,40 @@ public final class Editors implements Listener {
 
     // ---- 選單 ----
 
-    /** 開啟選單（排在玩家自己的實體排程器上，任何執行緒都可呼叫）。 */
+    /** 每位玩家呼叫 {@link #open} 的次數：確認視窗、清單選擇用來判斷按鈕之後有沒有接著開別的選單。 */
+    private final Map<UUID, Long> opens = new ConcurrentHashMap<>();
+
+    /**
+     * 開啟選單（排在玩家自己的實體排程器上，任何執行緒都可呼叫）。直接換成新的介面，不先關閉，
+     * 所以從一個選單切到另一個選單時畫面不會閃一下關掉。
+     */
     public void open(Player player, Menu menu) {
+        opens.merge(player.getUniqueId(), 1L, Long::sum);
         player.getScheduler().run(plugin, t -> player.openInventory(menu.render()), null);
+    }
+
+    private long opens(Player player) {
+        return opens.getOrDefault(player.getUniqueId(), 0L);
+    }
+
+    /** 按鈕的動作做完後如果沒有接著開別的選單，才關閉目前的介面（不然直接換成下一個，不會閃一下）。 */
+    private void runThenCloseIfNothingOpened(Player player, Runnable action) {
+        long before = opens(player);
+        if (action != null) {
+            action.run();
+        }
+        if (opens(player) == before) {
+            player.closeInventory();
+        }
     }
 
     /** 確認視窗：左邊確認、右邊取消。 */
     public void confirm(Player player, String question, Runnable yes, Runnable no) {
         Menu menu = Menu.builder(question, 3).noFill()
-                .button(11, Icons.of(Material.LIME_CONCRETE, "確認", Theme.OK, List.of(question)), c -> {
-                    c.player().closeInventory();
-                    yes.run();
-                })
-                .button(15, Icons.of(Material.RED_CONCRETE, "取消", Theme.ERROR, List.of()), c -> {
-                    c.player().closeInventory();
-                    if (no != null) {
-                        no.run();
-                    }
-                })
+                .button(11, Icons.of(Material.LIME_CONCRETE, "確認", Theme.OK, List.of(question)),
+                        c -> runThenCloseIfNothingOpened(c.player(), yes))
+                .button(15, Icons.of(Material.RED_CONCRETE, "取消", Theme.ERROR, List.of()),
+                        c -> runThenCloseIfNothingOpened(c.player(), no))
                 .build();
         open(player, menu);
     }
@@ -83,10 +99,9 @@ public final class Editors implements Listener {
 
     private Menu chooseMenu(String title, List<String> options, Consumer<String> onPick, int page) {
         return Menu.builder(title, 6)
-                .paged(options, page, o -> Icons.of(Material.NAME_TAG, o), (o, c) -> {
-                    c.player().closeInventory();
-                    onPick.accept(o);
-                }, p -> chooseMenu(title, options, onPick, p))
+                .paged(options, page, o -> Icons.of(Material.NAME_TAG, o),
+                        (o, c) -> runThenCloseIfNothingOpened(c.player(), () -> onPick.accept(o)),
+                        p -> chooseMenu(title, options, onPick, p))
                 .build();
     }
 
@@ -207,6 +222,7 @@ public final class Editors implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
+        opens.remove(event.getPlayer().getUniqueId());
         Pending p = pending.remove(event.getPlayer().getUniqueId());
         if (p != null && p.timeout() != null) {
             p.timeout().cancel();

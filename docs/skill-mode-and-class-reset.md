@@ -55,3 +55,27 @@
 
 ## 資料庫
 不用遷移：技能列從 4 格變 8 格仍存在同一個欄位（`skill_loadout`，逗號分隔）。config.yml 啟動時自動升到 v19（會先備份）。
+
+## 補魔力 /foilamana（權限 foila.admin.mana，主控台一律可以）
+給道具、zMenu、MythicMobs 等插件用指令觸發。只對 RPG 世界、已選職業、資源是法力的職業有效（城市 MP 是 0，會回「不能補魔力」）。
+
+| 指令 | 效果 |
+|---|---|
+| `/foilamana full <玩家>` | 立刻回滿 |
+| `/foilamana add <玩家> <點數｜百分比%>` | 立刻回一些（百分比是最大法力的） |
+| `/foilamana regen <玩家> <總量｜百分比%> <秒數> [curve:linear｜ease-in｜ease-out｜ease-in-out] [every:秒] [id:名稱]` | 在幾秒內一共回多少；預設 linear、每 0.5 秒一次、名稱 default |
+| `/foilamana stop <玩家> [名稱]`、`/foilamana info <玩家>` | 停止、查看 |
+
+- 最後加 `-s` 不回訊息給下指令的人（插件用，不洗主控台）。玩家自己會在動作列看到「魔力回滿／魔力 +N／魔力回復中」。
+- 曲線：linear 平均；ease-out 先快後慢（喝下去馬上回一大口）；ease-in 先慢後快；ease-in-out 慢快慢。總量一定剛好回完（最後一次補齊）。
+- 疊加：同一個名稱再觸發會取消舊的、從頭開始（像重喝一瓶藥水）；不同名稱同時進行、各回各的；每人最多 8 個同時進行。法力不超過上限。
+- 死亡、下線、離開 RPG 世界、換成不用法力的職業時效果結束。
+- 例：zMenu 道具 `console: foilamana regen %player% 40% 6 curve:ease-out id:mana_potion -s`。
+
+## 角色選單導覽
+- `/foila`（不帶參數）或 `/foila hub`：角色主選單——屬性、職業、進階轉職、技能樹、重設職業。城市只開放屬性，其他灰掉並說明原因。
+- 每個子選單左下角「返回」回上一層（屬性、職業、技能樹 → 角色主選單；進階轉職 → 職業；技能分支 → 技能樹），右下角關閉。
+- 角色主選單左下角「返回主選單」＝玩家所在模式的 Shift+F 選單（config.yml `world-modes.menu-key`，RPG 預設 `console: zm open player_main %player%`）。沒設定時不顯示。
+- 確認視窗、清單選擇按完後直接換成下一個畫面，不先關閉（舊版會先關再開，看起來一直被關掉）。只有後面沒有要開的畫面時才關閉。
+- 重設職業改成選單裡的確認視窗（說明費用與冷卻），確認後直接到選職業的畫面；冷卻中按鈕灰掉並顯示還要多久。
+- zMenu 可以直接開各畫面：`/foila hub`、`/foila attr`、`/foila class`、`/foila advance`、`/foila menu`（技能樹）。

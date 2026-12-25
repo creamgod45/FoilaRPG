@@ -28,7 +28,7 @@ import java.util.Set;
 public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "menu", "unlock",
-            "bind", "mode", "skillmode", "boss", "bench");
+            "bind", "mode", "skillmode", "hub", "boss", "bench");
 
     private dev.foila.rpg.admin.ClassResetService classReset;
 
@@ -95,6 +95,10 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0 && sender instanceof Player && characterMenu != null) {
+            requirePlayer(sender, characterMenu::openHub);
+            return true;
+        }
         if (args.length == 0) {
             sender.sendMessage(Component.text("用法：/foila status|class [reset]|advance|attr|skills|unlock|bind|mode|boss|bench",
                     NamedTextColor.YELLOW));
@@ -102,6 +106,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "status" -> requirePlayer(sender, this::status);
+            case "hub", "character" -> requirePlayer(sender, p -> {
+                if (characterMenu != null) {
+                    characterMenu.openHub(p);
+                }
+            });
             case "class" -> requirePlayer(sender, p -> {
                 if (classAndSkillAllowed(p, false)) {
                     if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {

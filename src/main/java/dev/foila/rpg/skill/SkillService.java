@@ -291,6 +291,23 @@ public final class SkillService {
         }
     }
 
+    /**
+     * 玩家的法力池（給補魔力道具用）：要在能用技能的世界（RPG）、有職業、職業資源是法力。
+     * 還沒有資源池時建立。在玩家的執行緒上呼叫。
+     */
+    public Optional<ResourcePool> manaPool(Player player) {
+        State st = states.get(player.getUniqueId());
+        if (st == null || !allowedIn(player)) {
+            return Optional.empty();
+        }
+        StatCalculator.Result stats = profiles.derived(player.getUniqueId()).orElse(null);
+        if (stats == null || profiles.get(player.getUniqueId()).map(PlayerProfile::classId).isEmpty()) {
+            return Optional.empty();
+        }
+        ResourcePool pool = pool(player, st, stats);
+        return pool.kind() == ResourceKind.MANA ? Optional.of(pool) : Optional.empty();
+    }
+
     public void restore(Player player, double amount) {
         State st = states.get(player.getUniqueId());
         if (st != null && st.pool != null) {

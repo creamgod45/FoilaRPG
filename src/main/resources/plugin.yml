@@ -18,6 +18,10 @@ commands:
     description: 管理員調整玩家資料（線上或離線）：查看、重設或代選職業、轉職、屬性、經驗與等級、技能點
     usage: /foilaadmin <info|class|attr|xp|level|skills|cooldown> <玩家> ...（最後可加 group=<進度群組>）
     permission: foila.admin.player
+  foilamana:
+    description: 補魔力（RPG 世界、法力職業）：立刻回滿、立刻回一些、隨時間回復；給道具與其他插件用指令觸發
+    usage: /foilamana <full|add|regen|stop|info> <玩家> ...（最後加 -s 不回訊息）
+    permission: foila.admin.mana
   foiladb:
     description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
     usage: /foiladb <status|list|verify|backups|migrate|rollback>
@@ -127,4 +131,7 @@ permissions:
     default: op
   foila.admin.player.cooldown:
     description: 清掉玩家重設職業的冷卻（/foilaadmin cooldown）
+    default: op
+  foila.admin.mana:
+    description: 用 /foilamana 幫玩家補魔力（主控台一律可以）
     default: op

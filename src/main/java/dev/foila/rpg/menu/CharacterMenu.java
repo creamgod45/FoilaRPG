@@ -97,7 +97,8 @@ public final class CharacterMenu {
         }
         int[] cols = shown.size() <= 3 ? THREE : SIX;
         String place = placeName.apply(p);
-        Menu.Builder b = Menu.builder((place.isEmpty() ? "" : place + "・") + "屬性（剩 " + s.attributePoints() + " 點）", 5);
+        Menu.Builder b = Menu.builder((place.isEmpty() ? "" : place + "・") + "屬性（剩 " + s.attributePoints() + " 點）", 5)
+                .parent(hub(p));
         b.button(4, () -> summary(p), c -> { });
         for (int i = 0; i < shown.size() && i < cols.length; i++) {
             PrimaryAttribute a = shown.get(i);
@@ -211,16 +212,141 @@ public final class CharacterMenu {
         };
     }
 
-    // ------------------------------------------------------------------ 職業
 
-    /** 呼叫端先確認這個世界可以選職業。 */
-    /** 重設職業（點了關閉選單，在聊天室說明並要求輸入 confirm）。 */
-    private volatile java.util.function.Consumer<Player> classReset;
+    // ------------------------------------------------------------------ 角色主選單（導覽）
 
-    public void setClassReset(java.util.function.Consumer<Player> classReset) {
+    /** 重設職業的操作（{@code ClassResetService}）。 */
+    public interface ClassReset {
+        /** 不能重設的原因；可以時 empty。 */
+        Optional<String> blocker(Player p);
+
+        /** 確認視窗上的說明（會發生什麼、費用、冷卻）。 */
+        String describe(Player p);
+
+        /** 執行（已確認）。回傳是否成功。 */
+        boolean resetNow(Player p);
+    }
+
+    private volatile ClassReset classReset;
+    /** 「返回主選單」：玩家所在模式的 Shift+F 選單（world-modes.menu-key，RPG 世界預設 zm open player_main）。 */
+    private volatile java.util.function.Predicate<Player> hasMainMenu = p -> false;
+    private volatile Consumer<Player> openMainMenu = p -> { };
+
+    public void setClassReset(ClassReset classReset) {
         this.classReset = classReset;
     }
 
+    public void setMainMenu(java.util.function.Predicate<Player> has, Consumer<Player> open) {
+        this.hasMainMenu = has == null ? p -> false : has;
+        this.openMainMenu = open == null ? p -> { } : open;
+    }
+
+    /** /foila、/foila hub：角色主選單。 */
+    public void openHub(Player p) {
+        if (profile(p).isPresent()) {
+            editors.open(p, hub(p));
+        }
+    }
+
+    /**
+     * 角色主選單：屬性、職業、進階轉職、技能樹、重設職業。每個子選單左下角「返回」回到這裡；
+     * 這裡左下角是「返回主選單」（玩家所在模式的 Shift+F 選單，例如 zMenu 的 player_main），右下角關閉。
+     * 城市只開放屬性，其他按鈕灰掉並說明。
+     */
+    public Menu hub(Player p) {
+        ModeProfile mode = profiles.modeProfile(p.getUniqueId());
+        String place = placeName.apply(p);
+        Menu.Builder b = Menu.builder((place.isEmpty() ? "" : place + "・") + "角色", 3);
+        b.button(4, () -> summary(p), c -> { });
+        b.button(10, () -> Icons.of(Material.EXPERIENCE_BOTTLE, "屬性", Theme.NAME, List.of("分配屬性點")),
+                c -> openAttributes(c.player()));
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).map(PlayerProfile::snapshot).orElse(null);
+        boolean classes = mode.classes();
+        boolean hasClass = s != null && s.classId() != null;
+        b.button(12, () -> classes ? Icons.of(Material.IRON_CHESTPLATE, "職業", Theme.NAME,
+                        List.of(hasClass ? "目前：" + profiles.classes().find(s.classId()).map(RpgClass::name).orElse(s.classId())
+                                : "還沒選職業，點一下選擇"))
+                        : disabled("職業", "這個世界不用職業"),
+                c -> {
+                    if (classes) {
+                        openClasses(c.player());
+                    }
+                });
+        List<RpgClass> next = hasClass ? profiles.classes().advancementsOf(s.classId()) : List.of();
+        b.button(14, () -> !classes ? disabled("進階轉職", "這個世界不用職業")
+                        : next.isEmpty() ? disabled("進階轉職", hasClass ? "目前職業沒有可轉的進階職業" : "先選職業")
+                        : Icons.of(Material.NETHER_STAR, "進階轉職", Theme.NAME,
+                        List.of("可轉：" + String.join("、", next.stream().map(RpgClass::name).toList()),
+                                next.get(0).advanceLevel() + " 級起")),
+                c -> {
+                    if (classes && !next.isEmpty()) {
+                        editors.open(c.player(), advanceMenu(c.player()));
+                    }
+                });
+        b.button(16, () -> !mode.skills() ? disabled("技能樹", "這個世界不用技能")
+                        : !hasClass ? disabled("技能樹", "先選職業")
+                        : Icons.of(Material.ENCHANTED_BOOK, "技能樹", Theme.NAME, List.of("學技能、設定技能列 1～8")),
+                c -> {
+                    if (mode.skills() && hasClass) {
+                        skillTree.accept(c.player());
+                    }
+                });
+        if (classReset != null) {
+            b.button(22, () -> classes ? resetIcon(p) : disabled("重設職業", "這個世界不用職業"), c -> {
+                if (classes) {
+                    confirmReset(c.player());
+                }
+            });
+        }
+        if (hasMainMenu.test(p)) {
+            b.button(18, () -> Icons.of(Material.ARROW, "返回主選單", Theme.NAME, List.of("回到伺服器選單")),
+                    c -> openMainMenu.accept(c.player()));
+        }
+        return b.build();
+    }
+
+    private static ItemStack disabled(String name, String why) {
+        return Icons.of(Material.GRAY_DYE, name, Theme.TEXT, List.of(why));
+    }
+
+    private ItemStack resetIcon(Player p) {
+        ClassReset r = classReset;
+        if (r == null) {
+            return disabled("重設職業", "沒有開放");
+        }
+        Optional<String> blocked = r.blocker(p);
+        if (blocked.isPresent()) {
+            return disabled("重設職業", blocked.get());
+        }
+        return Icons.of(Material.BARRIER, "重設職業", Theme.NAME,
+                List.of("等級與經驗保留，職業清空可以重選", "技能點退回、技能列清空", "點一下確認"));
+    }
+
+    /** 確認視窗；確認後回到選職業的畫面，取消回到原本的職業選單。 */
+    private void confirmReset(Player p) {
+        ClassReset r = classReset;
+        if (r == null) {
+            return;
+        }
+        sync.accept(p);
+        Optional<String> blocked = r.blocker(p);
+        if (blocked.isPresent()) {
+            Theme.error(p, blocked.get());
+            return;
+        }
+        editors.confirm(p, "重設職業？" + r.describe(p), () -> {
+            sync.accept(p);
+            if (r.resetNow(p)) {
+                editors.open(p, classes(p));
+            } else {
+                editors.open(p, hub(p));
+            }
+        }, () -> editors.open(p, hub(p)));
+    }
+
+    // ------------------------------------------------------------------ 職業
+
+    /** 呼叫端先確認這個世界可以選職業。 */
     public void openClasses(Player p) {
         if (profile(p).isPresent()) {
             editors.open(p, classes(p));
@@ -231,7 +357,7 @@ public final class CharacterMenu {
         PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).orElseThrow().snapshot();
         if (s.classId() == null) {
             List<RpgClass> starters = profiles.classes().all().stream().filter(RpgClass::defaultClass).toList();
-            Menu.Builder b = Menu.builder("選擇職業（選了不能換）", 3);
+            Menu.Builder b = Menu.builder("選擇職業（選了不能換）", 3).parent(hub(p));
             int[] slots = starters.size() <= 4 ? new int[]{10, 12, 14, 16} : new int[]{10, 11, 12, 13, 14, 15, 16};
             for (int i = 0; i < starters.size() && i < slots.length; i++) {
                 RpgClass cls = starters.get(i);
@@ -240,7 +366,7 @@ public final class CharacterMenu {
             return b.build();
         }
         RpgClass cur = profiles.classes().find(s.classId()).orElse(null);
-        Menu.Builder b = Menu.builder("職業：" + (cur == null ? s.classId() : cur.name()), 3);
+        Menu.Builder b = Menu.builder("職業：" + (cur == null ? s.classId() : cur.name()), 3).parent(hub(p));
         if (cur != null) {
             b.button(11, () -> classIcon(cur, "目前職業（" + s.level() + " 級）"), c -> { });
         }
@@ -259,14 +385,7 @@ public final class CharacterMenu {
         b.button(4, () -> summary(p), c -> { });
         b.button(22, () -> Icons.of(Material.EXPERIENCE_BOTTLE, "屬性", Theme.NAME, List.of("分配屬性點")),
                 c -> editors.open(c.player(), attributes(c.player())));
-        if (classReset != null) {
-            b.button(26, () -> Icons.of(Material.BARRIER, "重設職業", Theme.NAME,
-                    List.of("等級與經驗保留，職業清空可以重選", "技能點退回，技能列清空", "點一下在聊天室看費用並確認")),
-                    c -> {
-                        c.player().closeInventory();
-                        classReset.accept(c.player());
-                    });
-        }
+        b.button(24, () -> resetIcon(p), c -> confirmReset(c.player()));
         return b.build();
     }
 

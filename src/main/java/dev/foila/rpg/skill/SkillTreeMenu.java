@@ -34,6 +34,13 @@ public final class SkillTreeMenu {
         this.profiles = profiles;
     }
 
+    /** 上一層（角色主選單）；技能樹第一層的「返回」回到這裡。 */
+    private volatile java.util.function.Function<Player, Menu> parent = p -> null;
+
+    public void setParent(java.util.function.Function<Player, Menu> parent) {
+        this.parent = parent == null ? p -> null : parent;
+    }
+
     public void open(Player p) {
         Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
         if (opt.isEmpty() || opt.get().classId() == null) {
@@ -50,7 +57,7 @@ public final class SkillTreeMenu {
         for (SkillTree.Skill k : tree.forLineage(profiles.lineage(p.getUniqueId()))) {
             byBranch.computeIfAbsent(k.classId() + ":" + k.branch(), x -> new ArrayList<>()).add(k);
         }
-        Menu.Builder b = Menu.builder("技能樹（技能點 " + s.skillPoints() + "）", 3);
+        Menu.Builder b = Menu.builder("技能樹（技能點 " + s.skillPoints() + "）", 3).parent(parent.apply(p));
         int slot = 10;
         for (Map.Entry<String, List<SkillTree.Skill>> e : byBranch.entrySet()) {
             if (slot > 16) {

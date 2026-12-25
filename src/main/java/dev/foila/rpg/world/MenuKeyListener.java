@@ -40,16 +40,24 @@ public final class MenuKeyListener implements Listener {
         }
         key.commandFor(modes.modeOf(p.getWorld().getName())).ifPresent(cmd -> {
             event.setCancelled(true);
-            String line = cmd.forPlayer(p.getName());
-            if (cmd.console()) {
-                Bukkit.getGlobalRegionScheduler().execute(plugin, () -> {
-                    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line)) {
-                        log.warning("Shift+F 選單指令沒有執行成功（主控台）：" + line);
-                    }
-                });
-            } else if (!p.performCommand(line)) {
-                log.warning("Shift+F 選單指令沒有執行成功（" + p.getName() + "）：" + line);
-            }
+            dispatch(plugin, log, p, cmd);
         });
+    }
+
+    /**
+     * 執行選單指令（Shift+F、角色選單的「返回主選單」）：以玩家身分的指令直接在玩家的執行緒上執行，
+     * 主控台指令排到全域區域執行緒（Folia 規定）。在玩家的執行緒上呼叫。
+     */
+    public static void dispatch(Plugin plugin, Logger log, Player p, MenuKey.Command cmd) {
+        String line = cmd.forPlayer(p.getName());
+        if (cmd.console()) {
+            Bukkit.getGlobalRegionScheduler().execute(plugin, () -> {
+                if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line)) {
+                    log.warning("選單指令沒有執行成功（主控台）：" + line);
+                }
+            });
+        } else if (!p.performCommand(line)) {
+            log.warning("選單指令沒有執行成功（" + p.getName() + "）：" + line);
+        }
     }
 }

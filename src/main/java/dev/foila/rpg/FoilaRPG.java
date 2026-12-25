@@ -433,6 +433,12 @@ public final class FoilaRPG extends JavaPlugin {
         getCommand("foilagear").setTabCompleter(gearCmd);
         startGuilds();
         profiles.setOnRecompute(skillService::onStatsChanged);
+        // 補魔力（給道具、zMenu、MythicMobs 用指令觸發）
+        dev.foila.rpg.skill.ManaService mana = new dev.foila.rpg.skill.ManaService(this, skillService);
+        getServer().getPluginManager().registerEvents(mana, this);
+        dev.foila.rpg.skill.ManaCommand manaCmd = new dev.foila.rpg.skill.ManaCommand(this, mana);
+        getCommand("foilamana").setExecutor(manaCmd);
+        getCommand("foilamana").setTabCompleter(manaCmd);
         getServer().getPluginManager().registerEvents(new dev.foila.rpg.skill.SkillListener(skillService), this);
         for (Player p : Bukkit.getOnlinePlayers()) {
             skillService.onJoin(p);
@@ -447,6 +453,11 @@ public final class FoilaRPG extends JavaPlugin {
         dev.foila.rpg.menu.CharacterMenu characterMenu = new dev.foila.rpg.menu.CharacterMenu(editors, profiles,
                 advanceService, p -> worldModes.modeOfPlayer(p.getUniqueId()).displayName());
         characterMenu.setSkillTree(skillMenu::open);
+        skillMenu.setParent(characterMenu::hub);
+        // 角色主選單左下角「返回主選單」＝玩家所在模式的 Shift+F 選單（world-modes.menu-key）
+        characterMenu.setMainMenu(
+                p -> mainMenuCommand(p).isPresent(),
+                p -> mainMenuCommand(p).ifPresent(c -> dev.foila.rpg.world.MenuKeyListener.dispatch(this, getLogger(), p, c)));
         characterMenu.setSync(worldModes::sync);
         cmd.setCharacterMenu(characterMenu, advanceService);
         startPlayerAdmin(cmd, characterMenu);
@@ -485,13 +496,37 @@ public final class FoilaRPG extends JavaPlugin {
                 profiles, economy, skillService, admin, cooldowns, audit,
                 id -> profiles.activeGroup(id).orElse(dev.foila.rpg.storage.ProfileStore.DEFAULT_GROUP));
         cmd.setClassReset(reset);
-        characterMenu.setClassReset(p -> reset.request(p, false));
+        characterMenu.setClassReset(new dev.foila.rpg.menu.CharacterMenu.ClassReset() {
+            @Override
+            public java.util.Optional<String> blocker(Player p) {
+                return reset.blocker(p);
+            }
+
+            @Override
+            public String describe(Player p) {
+                return reset.describe(p);
+            }
+
+            @Override
+            public boolean resetNow(Player p) {
+                return reset.resetNow(p);
+            }
+        });
         dev.foila.rpg.admin.AdminPlayerService service = new dev.foila.rpg.admin.AdminPlayerService(this, profiles,
                 skillService, admin, audit, getLogger(), this::progressionGroups, this::classesInProgressionGroup);
         dev.foila.rpg.admin.AdminCommand adminCmd = new dev.foila.rpg.admin.AdminCommand(service, cooldowns,
                 classResetSettings.refundAttributes());
         getCommand("foilaadmin").setExecutor(adminCmd);
         getCommand("foilaadmin").setTabCompleter(adminCmd);
+    }
+
+    /** 玩家所在模式的選單指令（Shift+F 也是開這個）；關閉或沒設定時 empty。 */
+    private java.util.Optional<dev.foila.rpg.world.MenuKey.Command> mainMenuCommand(Player p) {
+        dev.foila.rpg.world.MenuKey key = worldModes.rules().menuKey();
+        if (!key.enabled()) {
+            return java.util.Optional.empty();
+        }
+        return key.commandFor(worldModes.modeOf(p.getWorld().getName()));
     }
 
     /** 所有進度群組（每個背包群組對應的進度群組，加上預設的 rpg）。 */

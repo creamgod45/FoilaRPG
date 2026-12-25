@@ -65,52 +65,74 @@ public final class ClassResetService {
                 : Money.format(settings.costCents(), c.singular(), c.plural());
     }
 
-    /** 玩家輸入 /foila class reset [confirm]。 */
-    public void request(Player p, boolean confirm) {
+    /** 不能重設的原因（選單灰掉、確認前檢查）；可以時 empty。 */
+    public Optional<String> blocker(Player p) {
         if (!settings.enabled()) {
-            say(p, "伺服器沒有開放重設職業", false);
-            return;
+            return Optional.of("伺服器沒有開放重設職業");
         }
         Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
         if (opt.isEmpty()) {
-            say(p, "資料載入中，請稍後再試", false);
-            return;
+            return Optional.of("資料載入中，請稍後再試");
         }
-        PlayerProfile pp = opt.get();
-        if (pp.classId() == null) {
-            say(p, "你還沒有職業，直接用 /foila class 選就好", false);
-            return;
+        if (opt.get().classId() == null) {
+            return Optional.of("還沒有職業");
         }
-        long now = System.currentTimeMillis();
-        long wait = cooldowns.remainingMillis(p.getUniqueId(), settings.cooldownSeconds(), now);
+        long wait = cooldowns.remainingMillis(p.getUniqueId(), settings.cooldownSeconds(), System.currentTimeMillis());
         if (wait > 0) {
-            say(p, "重設職業冷卻中，還要 " + duration(wait), false);
+            return Optional.of("冷卻中，還要 " + duration(wait));
+        }
+        return Optional.empty();
+    }
+
+    /** 一句話的說明（確認視窗用）。 */
+    public String describe(Player p) {
+        return "費用 " + price() + (settings.cooldownSeconds() > 0
+                ? "，之後 " + duration(settings.cooldownSeconds() * 1000L) + "內不能再重設" : "");
+    }
+
+    /** 玩家輸入 /foila class reset [confirm]。 */
+    public void request(Player p, boolean confirm) {
+        Optional<String> blocked = blocker(p);
+        if (blocked.isPresent()) {
+            say(p, blocked.get(), false);
             return;
         }
+        PlayerProfile pp = profiles.get(p.getUniqueId()).orElseThrow();
+        long now = System.currentTimeMillis();
         Long until = pending.get(p.getUniqueId());
         if (!confirm || until == null || until < now) {
             pending.put(p.getUniqueId(), now + settings.confirmSeconds() * 1000L);
             p.sendMessage(Component.text("重設職業：等級 " + pp.level() + " 與經驗保留，職業清空（可以重新選），已學的技能全部忘掉並退回技能點、"
                     + "技能列清空" + (settings.refundAttributes() ? "，已分配的屬性點也全部退回" : "")
-                    + "。費用 " + price() + (settings.cooldownSeconds() > 0
-                    ? "，之後 " + duration(settings.cooldownSeconds() * 1000L) + "內不能再重設" : "") + "。",
-                    NamedTextColor.YELLOW));
+                    + "。" + describe(p) + "。", NamedTextColor.YELLOW));
             p.sendMessage(Component.text("確定請在 " + settings.confirmSeconds() + " 秒內輸入 /foila class reset confirm",
                     NamedTextColor.GOLD));
             return;
         }
         pending.remove(p.getUniqueId());
+        resetNow(p);
+    }
+
+    /** 執行重設（已確認，選單的確認視窗或 confirm 指令）。回傳是否成功。在玩家的執行緒上呼叫。 */
+    public boolean resetNow(Player p) {
+        Optional<String> blocked = blocker(p);
+        if (blocked.isPresent()) {
+            say(p, blocked.get(), false);
+            return false;
+        }
+        PlayerProfile pp = profiles.get(p.getUniqueId()).orElseThrow();
+        long now = System.currentTimeMillis();
         if (settings.costCents() > 0) {
             if (economy == null) {
                 say(p, "經濟系統還沒啟用，不能重設", false);
-                return;
+                return false;
             }
             TxResult tx = economy.withdraw(p.getUniqueId(), settings.currency(), settings.costCents(), "class-reset",
                     "FoilaRPG");
             if (!tx.ok()) {
                 say(p, tx.status() == TxResult.Status.INSUFFICIENT_FUNDS ? "金額不足，需要 " + price()
                         : "扣款失敗：" + tx.status(), false);
-                return;
+                return false;
             }
         }
         if (skills != null) {
@@ -120,13 +142,14 @@ public final class ClassResetService {
         ProfileAdmin.Result r = admin.resetClass(pp, settings.refundAttributes());
         if (!r.ok()) {
             say(p, r.message(), false);
-            return;
+            return false;
         }
         cooldowns.mark(p.getUniqueId(), now);
         audit.record("self", p.getName() + "(" + p.getUniqueId() + ")", activeGroup.apply(p.getUniqueId()),
                 "class reset（費用 " + price() + "）", r.message(), before, ProfileAdmin.summary(pp.snapshot()));
         profiles.refreshStats(p);
-        say(p, r.message() + "。用 /foila class 選新的職業", true);
+        say(p, r.message() + "。選一個新的職業吧", true);
+        return true;
     }
 
     static String duration(long millis) {
