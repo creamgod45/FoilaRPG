@@ -400,7 +400,8 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertTrue(log.contains("v6 V6WorldInventoriesAndBags：成功"), log);
             Assertions.assertTrue(log.contains("v7 V7CurrencyPerWorldGroup：成功"), log);
             Assertions.assertTrue(log.contains("v8 V8SkillLoadoutAndGuilds：成功"), log);
-            Assertions.assertTrue(log.contains("結束：成功，v3 → v8"), log);
+            Assertions.assertTrue(log.contains("v9 V9ProgressionPerWorldGroup：成功"), log);
+            Assertions.assertTrue(log.contains("結束：成功，v3 → v9"), log);
         }
     }
 
