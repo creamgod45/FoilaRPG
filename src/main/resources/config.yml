@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 16）
+# FoilaRPG 設定（config-version 17）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 16
+config-version: 17
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -214,6 +214,9 @@ world-modes:
       zero-derived: [mp, matk, cooldown_reduction]
       # 起始最大生命：取代 attributes.derived.hp 的 base（20），體力加成照算（最大生命 = 100 + 體力）
       base-health: 100
+      # 怪物打玩家的傷害倍率：原版怪照 20 血設計，城市最大生命 100，所以 ×5。沒寫 = 1（RPG 世界不變）。
+      # 不算：玩家打玩家、EliteMobs 精英怪（看它自己的等級）、CityGen 拿槍 NPC（CityGen 的 survival.health-scale 已放大）
+      mob-damage-multiplier: 5
       # 城市的殺怪經驗，記到城市那份進度。一隻怪只看第一個符合的：citygen → mythicmobs → elitemobs → types → default。
       # 沒有 kill-xp 的模式（RPG 世界）用 progression.mob-xp。FoilaRPG 自訂 Boss 的經驗看 boss 區段，在哪個世界打都算那邊的進度。
       kill-xp:

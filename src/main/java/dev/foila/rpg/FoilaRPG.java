@@ -364,6 +364,12 @@ public final class FoilaRPG extends JavaPlugin {
         combat.setKillXp((killer, dead) -> worldModes.rules().killXp(worldModes.modeOfPlayer(killer.getUniqueId()))
                 .map(t -> java.util.OptionalLong.of(killXpResolver.xp(t, dead))).orElse(java.util.OptionalLong.empty()));
         getServer().getPluginManager().registerEvents(combat, this);
+        // 怪物打玩家的傷害倍率（城市預設 ×5）：在核心與 MythicMobs 結算之後套用，EliteMobs 精英怪不放大
+        java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent> eliteDamage =
+                eliteBridge.<java.util.function.Predicate<org.bukkit.event.entity.EntityDamageByEntityEvent>>map(
+                        b -> b::involvesElite).orElse(e -> false);
+        getServer().getPluginManager().registerEvents(
+                new dev.foila.rpg.listener.ModeMobDamageListener(worldModes::profileOf, eliteDamage), this);
 
         startWorldInventories();
         startBags();

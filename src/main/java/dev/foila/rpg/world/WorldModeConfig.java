@@ -230,8 +230,17 @@ public final class WorldModeConfig {
                 baseHealth = v;
             }
         }
+        double mobDamage = d.mobDamage();
+        if (s.contains("mob-damage-multiplier")) {
+            double v = s.getDouble("mob-damage-multiplier", Double.NaN);
+            if (!(v > 0 && v <= 100)) {
+                problems.add(path + ".mob-damage-multiplier 必須大於 0、最多 100（怪物打玩家的傷害倍率）");
+            } else {
+                mobDamage = v;
+            }
+        }
         return new ModeProfile(s.getBoolean("classes", d.classes()), s.getBoolean("skills", d.skills()), attrs, zero,
-                baseHealth);
+                baseHealth, mobDamage);
     }
 
     /** 沒寫 groups 時的推測：名稱是 city 或 city 開頭（city-pvp）的背包群組是城市，其餘是 RPG 世界。 */

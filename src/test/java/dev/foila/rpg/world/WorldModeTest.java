@@ -312,4 +312,32 @@ class WorldModeTest {
         Assertions.assertTrue(ex.getMessage().contains("ZOMBIE"), ex.getMessage());
         Assertions.assertTrue(ex.getMessage().contains("friendly"), ex.getMessage());
     }
+    @Test
+    void cityMobDamageMultiplierAndV17Migration() throws Exception {
+        WorldModeRules def = WorldModeConfig.load(resource("config.yml"), Set.of("rpg", "city"));
+        Assertions.assertEquals(5.0, def.profile(WorldMode.CITY).mobDamage(), 1e-9, "城市怪物打玩家 ×5");
+        Assertions.assertEquals(1.0, def.profile(WorldMode.RPG).mobDamage(), 1e-9, "RPG 世界不變");
+
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.groups.city", "city");
+        cfg.set("world-modes.modes.city.classes", false);
+        new dev.foila.rpg.config.migration.ConfigV17CityMobDamage().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(5, cfg.getInt("world-modes.modes.city.mob-damage-multiplier"));
+        cfg.set("world-modes.modes.city.mob-damage-multiplier", 3);
+        new dev.foila.rpg.config.migration.ConfigV17CityMobDamage().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(3, cfg.getInt("world-modes.modes.city.mob-damage-multiplier"), "已有的值不動");
+        Assertions.assertEquals(3.0, WorldModeConfig.load(cfg, Set.of("city")).profile(WorldMode.CITY).mobDamage(), 1e-9);
+
+        YamlConfiguration noCity = new YamlConfiguration();
+        new dev.foila.rpg.config.migration.ConfigV17CityMobDamage().apply(noCity, new ConfigMigration.Changes());
+        Assertions.assertFalse(noCity.contains("world-modes.modes.city"), "沒有城市模式不補");
+
+        cfg.set("world-modes.modes.city.mob-damage-multiplier", 0);
+        IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WorldModeConfig.load(cfg, Set.of("city")));
+        Assertions.assertTrue(ex.getMessage().contains("mob-damage-multiplier"), ex.getMessage());
+
+        Assertions.assertEquals(22.5, dev.foila.rpg.listener.ModeMobDamageListenerAccess.scaled(4.5, 5), 1e-9);
+        Assertions.assertEquals(4.5, dev.foila.rpg.listener.ModeMobDamageListenerAccess.scaled(4.5, Double.NaN), 1e-9);
+    }
 }

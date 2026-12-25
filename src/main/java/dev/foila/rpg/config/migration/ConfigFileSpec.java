@@ -50,7 +50,8 @@ public record ConfigFileSpec(String fileName, String versionKey, int missingVers
             new ConfigV13ClassesAndSkillSystem(),
             new ConfigV14WorldModes(),
             new ConfigV15ProgressionAndAdvance(),
-            new ConfigV16CityHealthAndKillXp()));
+            new ConfigV16CityHealthAndKillXp(),
+            new ConfigV17CityMobDamage()));
 
     /** skills.yml：沒有版本號的檔案視為 v0。 */
     public static final ConfigFileSpec SKILLS = new ConfigFileSpec("skills.yml", "config-version", 0, List.of(

@@ -136,3 +136,12 @@ class-advance:
 - 其他插件給經驗：`dev.foila.rpg.api.ProgressionService`（ServicesManager）的 `grantXp(UUID, long, String reason)`，
   記到玩家目前所在世界的進度群組；`level(UUID)`、`progressionGroup(UUID)`。CityGen 用它在撤離成功、行動任務完成、避難者任務完成時給經驗。
 - 換世界時，背包分組（world-inventories 的 health）存的血量比當下的最大生命高時，等 FoilaRPG 套上新的最大生命後補回（2、10、40 tick 各檢查一次；期間受傷或補血就不動）。
+
+## 怪物打玩家的傷害倍率（config v17）
+
+- `world-modes.modes.<模式>.mob-damage-multiplier`：怪物打玩家的傷害乘上這個倍率，大於 0、最多 100，沒寫 = 1。
+  城市預設 5：最大生命 100，原版怪的傷害照 20 血設計，放大後被打的次數跟以前差不多（困難模式殭屍一下約 4.5 → 22.5）。
+- 在 HIGHEST 階段、核心戰鬥與 MythicMobs 橋接結算之後套用，看受害玩家所在的世界。投射物看射手，TNT 看點火的，藥水雲與尖牙看施放者。
+- 不放大：玩家造成的傷害（含有主人的寵物）、EliteMobs 精英怪（傷害看它的等級）、
+  CityGen 拿槍 NPC 的子彈（PDC 有 `citygen:npc_gun`，CityGen 自己用 `survival.health-scale` 放大過）。
+- 沒有攻擊者的傷害（摔落、溺水、飢餓、CityGen 的出血與感染）不經過這裡；CityGen 的生存扣血看它的 `survival.health-scale`。
