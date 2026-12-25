@@ -22,7 +22,7 @@ import java.util.Optional;
 
 /**
  * 技能樹 GUI（/foila menu），共用編輯器函式庫的第一個使用者。
- * 第一層列出職業線上的每條分支；進入分支後，左鍵學技能、右鍵把主動技能放進技能列（再選 1 到 4 格）。
+ * 第一層列出職業線上的每條分支；進入分支後，左鍵學技能、右鍵把主動技能放進技能列（再選 1 到 8 格）。
  */
 public final class SkillTreeMenu {
 
@@ -75,7 +75,7 @@ public final class SkillTreeMenu {
             String id = s.loadout().get(i);
             lore.add((i + 1) + "：" + (id.isEmpty() ? "－" : profiles.skills().find(id).map(SkillTree.Skill::name).orElse(id)));
         }
-        lore.add("按 F 進入技能模式，快捷欄 1～4 施放");
+        lore.add("按 F 進入技能模式，快捷欄 1～8 施放");
         return lore;
     }
 
@@ -138,7 +138,7 @@ public final class SkillTreeMenu {
             if (!k.type().castable()) {
                 return;
             }
-            editors.choose(p, "把「" + k.name() + "」放到第幾格", List.of("1", "2", "3", "4"), pick -> {
+            editors.choose(p, "把「" + k.name() + "」放到第幾格", List.of("1", "2", "3", "4", "5", "6", "7", "8"), pick -> {
                 profile.bind(Integer.parseInt(pick) - 1, k.id());
                 Theme.ok(p, "技能列第 " + pick + " 格：" + k.name());
                 editors.open(p, branch(p, skills, title));

@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 18）
+# FoilaRPG 設定（config-version 19）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 18
+config-version: 19
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -378,7 +378,10 @@ class-advance:
   items: []
   per-class: {}
 
-# 主動技能：按 F 切換技能模式（蹲下按 F 仍是原版交換主副手），快捷欄 1 到 4 施放技能列的技能（/foila bind 設定）。
+# 主動技能：按 F 切換技能模式（蹲下按 F 仍是原版交換主副手），快捷欄 1 到 8 施放技能列的技能（/foila bind 設定）。
+# 進入技能模式時背包先存檔再清空，快捷欄 1～8 換成技能圖示（skill-icons.yml）、第 9 格是技能模式物品並固定選在第 9 格；
+# 離開（再按 F、換世界、死亡、下線、換到創造或觀察者模式）時背包原樣還原。盔甲與副手照常穿著，
+# 進入時手上的武器屬性照算。
 # allowed-groups：哪些背包群組（world-groups.inventories）可以用技能，預設只有冷兵器 RPG 世界。
 # resources：怒氣（攻擊與受傷累積、脫戰消退）、能量（固定回復）、法力（上限是 MP，每秒回復比例）。
 # reset：技能樹重置（/foila skills reset）的費用，第 n 次 = base-cost × growth^(n-1)，最多 max-cost，從 currency 的錢包扣。
@@ -399,6 +402,22 @@ skill-system:
     growth: 1.5
     max-cost: 50000
     currency: rpg
+  # 技能模式中不能撿東西、丟東西、交易、開任何介面或選單、使用指令。
+  # allowed-commands：模式中仍可用的指令（不含斜線，只比對第一個字，例如 [msg, r]）。/foila skillmode 一律可用。
+  mode:
+    allowed-commands: []
+
+# 玩家重設職業（/foila class reset）：等級與經驗保留，職業清空可以重選，已學技能忘掉並退回技能點、技能列清空。
+# refund-attributes: true 時已分配的屬性點也退回。cost 從 currency 的錢包扣（0 = 免費）；
+# cooldown-hours 是兩次重設之間至少隔幾小時（0 = 不限制）；confirm-seconds 是輸入 confirm 的期限。
+# 只在職業生效的世界（RPG）能用。管理員用 /foilaadmin，不受這些限制。
+class-reset:
+  enabled: true
+  cost: 0
+  currency: rpg
+  cooldown-hours: 24
+  refund-attributes: true
+  confirm-seconds: 30
 
 boss:
   enabled: true

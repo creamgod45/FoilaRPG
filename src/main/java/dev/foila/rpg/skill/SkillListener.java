@@ -21,8 +21,9 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
  * 技能模式的操作（設計文件「施放方式」）：
  * <ul>
  *   <li>按副手鍵（F）切換技能模式；蹲下時按 F 仍是原版的交換主副手。</li>
- *   <li>技能模式中按快捷欄 1 到 4 施放技能列對應的技能，手上拿的東西不會換掉。</li>
- *   <li>換世界或死亡時回到一般模式。</li>
+ *   <li>技能模式中按快捷欄 1 到 8 施放技能列對應的技能。進入時固定選在第 9 格（技能模式物品），
+ *       每次按鍵都取消換格，所以同一個鍵可以一直按（舊版選在第 4 格時按 4 沒反應的問題）。</li>
+ *   <li>換世界、死亡、下線時回到一般模式並還原背包（見 {@code SkillModeListener}）。</li>
  *   <li>skill-system.ignore-gamemodes 的遊戲模式（預設創造、觀察者）不偵測 F，換到這些模式時回到一般模式。</li>
  * </ul>
  * 這些事件都在玩家所屬的區域執行緒上觸發，技能直接在這裡施放。
@@ -59,10 +60,14 @@ public final class SkillListener implements Listener {
     public void onHeld(PlayerItemHeldEvent event) {
         Player p = event.getPlayer();
         int slot = event.getNewSlot();
-        if (slot > 3 || !skills.inMode(p.getUniqueId())) {
+        if (!skills.inMode(p.getUniqueId())) {
             return;
         }
+        // 技能模式中一律取消換格：遊戲端會回到第 9 格，下次按同一個鍵一樣會送出換格
         event.setCancelled(true);
+        if (slot >= dev.foila.rpg.core.PlayerProfile.Snapshot.LOADOUT_SLOTS) {
+            return;
+        }
         SkillService.CastResult r = skills.cast(p, slot);
         String msg = switch (r) {
             case OK, GLOBAL_COOLDOWN -> null;
@@ -93,6 +98,7 @@ public final class SkillListener implements Listener {
         }
     }
 
+    /** 死亡前就應該已經離開（SkillModeListener）；這裡只是保險，清掉技能狀態。 */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent event) {
         skills.exitMode(event.getPlayer());

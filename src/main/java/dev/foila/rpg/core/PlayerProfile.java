@@ -35,8 +35,8 @@ public final class PlayerProfile {
             List<String> loadout,
             int skillResets
     ) {
-        /** 技能列格數（技能模式下的快捷欄 1 到 4）。 */
-        public static final int LOADOUT_SLOTS = 4;
+        /** 技能列格數（技能模式下的快捷欄 1 到 8；第 9 格固定放技能模式物品）。 */
+        public static final int LOADOUT_SLOTS = 8;
 
         public Snapshot {
             Objects.requireNonNull(uuid, "uuid");
@@ -279,6 +279,192 @@ public final class PlayerProfile {
         skillResets++;
         revision++;
         return refund;
+    }
+
+
+    // ---- 重設職業與管理員調整（皆會遞增 revision；呼叫端負責驗證與稽核紀錄） ----
+
+    /** 重設職業的結果。 */
+    public record ClassReset(String oldClass, int skillPointsRefunded, int attributePointsRefunded) {
+    }
+
+    /**
+     * 重設職業：職業清空（可以重新選初始職業）、已學技能全部忘掉並退回技能點、技能列清空。
+     * 等級與經驗保留。{@code refundAttributes} 為 true 時已分配的屬性點也全部退回。技能重置次數不變。
+     */
+    public synchronized ClassReset resetClass(SkillTree tree, boolean refundAttributes) {
+        String old = classId;
+        int sp = tree.pointsSpent(unlocked);
+        unlocked.clear();
+        skillPoints += sp;
+        clearLoadout();
+        int ap = refundAttributes ? refundAllocatedLocked() : 0;
+        classId = null;
+        revision++;
+        return new ClassReset(old, sp, ap);
+    }
+
+    /** 已分配的屬性點全部退回成可分配點數；回傳退回的點數。 */
+    public synchronized int refundAttributes() {
+        int n = refundAllocatedLocked();
+        if (n > 0) {
+            revision++;
+        }
+        return n;
+    }
+
+    private int refundAllocatedLocked() {
+        int n = 0;
+        for (int v : allocated.values()) {
+            n += Math.max(0, v);
+        }
+        allocated.clear();
+        attributePoints += n;
+        return n;
+    }
+
+    private void clearLoadout() {
+        for (int i = 0; i < loadout.size(); i++) {
+            loadout.set(i, "");
+        }
+    }
+
+    /**
+     * 管理員直接指定職業（可以是 null＝沒有職業）。{@code lineage} 是新職業與來源職業：
+     * 不屬於新職業範圍的已學技能會忘掉並退回技能點，技能列上不再學會的技能會清掉。回傳退回的技能點。
+     */
+    public synchronized int setClassAndPrune(String newClassId, java.util.Set<String> lineage, SkillTree tree) {
+        java.util.Set<String> keep = lineage == null ? java.util.Set.of() : lineage;
+        java.util.Set<String> drop = new HashSet<>();
+        for (String id : unlocked) {
+            SkillTree.Skill s = tree.find(id).orElse(null);
+            if (s == null || !keep.contains(s.classId())) {
+                drop.add(id);
+            }
+        }
+        int refund = tree.pointsSpent(drop);
+        unlocked.removeAll(drop);
+        skillPoints += refund;
+        for (int i = 0; i < loadout.size(); i++) {
+            if (!loadout.get(i).isEmpty() && !unlocked.contains(loadout.get(i))) {
+                loadout.set(i, "");
+            }
+        }
+        classId = newClassId;
+        revision++;
+        return refund;
+    }
+
+    /** 管理員：把某個屬性的已分配點數直接設成 value（0 以上，不動可分配點數）。 */
+    public synchronized void setAllocated(PrimaryAttribute attr, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("屬性數值不可為負數");
+        }
+        if (value == 0) {
+            allocated.remove(attr);
+        } else {
+            allocated.put(attr, value);
+        }
+        revision++;
+    }
+
+    public synchronized int allocated(PrimaryAttribute attr) {
+        return allocated.getOrDefault(attr, 0);
+    }
+
+    /** 管理員：直接設定可分配的屬性點（0 以上）。 */
+    public synchronized void setAttributePoints(int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("屬性點不可為負數");
+        }
+        attributePoints = value;
+        revision++;
+    }
+
+    /** 管理員：直接設定技能點（0 以上）。 */
+    public synchronized void setSkillPoints(int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("技能點不可為負數");
+        }
+        skillPoints = value;
+        revision++;
+    }
+
+    public synchronized int skillPoints() {
+        return skillPoints;
+    }
+
+    public synchronized long xp() {
+        return xp;
+    }
+
+    /** 管理員：忘掉全部技能、退回技能點、清空技能列（不算玩家的重置次數、不收費）。回傳退回的點數。 */
+    public synchronized int adminResetSkills(SkillTree tree) {
+        int refund = tree.pointsSpent(unlocked);
+        unlocked.clear();
+        skillPoints += refund;
+        clearLoadout();
+        revision++;
+        return refund;
+    }
+
+    /** 管理員改等級的結果。{@code refunded} 為 true 表示降級時先退回了全部技能與屬性點。 */
+    public record LevelChange(int fromLevel, int toLevel, long fromXp, long toXp, boolean refunded,
+                              int skillPointsLost, int attributePointsLost) {
+    }
+
+    /**
+     * 管理員直接設定經驗，等級依經驗曲線重算（不超過職業與全域上限）。
+     * 升級：每升一級照常給技能點與屬性點。降級：先把技能與屬性全部退回成點數，再扣掉降掉的等級給過的點數（扣到 0 為止）。
+     */
+    public synchronized LevelChange setXp(long newXp, LevelCurve curve, int classMaxLevel,
+                                          int skillPointsPerLevel, int attributePointsPerLevel, SkillTree tree) {
+        if (newXp < 0) {
+            throw new IllegalArgumentException("經驗不可為負數");
+        }
+        int cap = Math.min(curve.levelCap(), classMaxLevel);
+        int target = Math.min(curve.levelForXp(newXp), cap);
+        return changeLevel(target, newXp, skillPointsPerLevel, attributePointsPerLevel, tree);
+    }
+
+    /** 管理員直接設定等級（1 到上限），經驗設成剛好到達這一級的累計經驗。點數的增減同 {@link #setXp}。 */
+    public synchronized LevelChange setLevel(int newLevel, LevelCurve curve, int classMaxLevel,
+                                             int skillPointsPerLevel, int attributePointsPerLevel, SkillTree tree) {
+        int cap = Math.min(curve.levelCap(), classMaxLevel);
+        if (newLevel < 1 || newLevel > cap) {
+            throw new IllegalArgumentException("等級必須介於 1 與 " + cap);
+        }
+        return changeLevel(newLevel, curve.totalXpForLevel(newLevel), skillPointsPerLevel, attributePointsPerLevel, tree);
+    }
+
+    private LevelChange changeLevel(int target, long newXp, int spPer, int apPer, SkillTree tree) {
+        int fromLevel = level;
+        long fromXp = xp;
+        boolean refunded = false;
+        int spLost = 0;
+        int apLost = 0;
+        if (target > level) {
+            int gained = target - level;
+            skillPoints += gained * spPer;
+            attributePoints += gained * apPer;
+        } else if (target < level) {
+            int lost = level - target;
+            // 先全部退回，避免已花掉的點數超過新等級能拿到的點數
+            int sp = tree.pointsSpent(unlocked);
+            unlocked.clear();
+            skillPoints += sp;
+            clearLoadout();
+            refundAllocatedLocked();
+            refunded = true;
+            spLost = Math.min(skillPoints, lost * spPer);
+            apLost = Math.min(attributePoints, lost * apPer);
+            skillPoints -= spLost;
+            attributePoints -= apLost;
+        }
+        level = target;
+        xp = newXp;
+        revision++;
+        return new LevelChange(fromLevel, target, fromXp, newXp, refunded, spLost, apLost);
     }
 
     public synchronized String classId() {

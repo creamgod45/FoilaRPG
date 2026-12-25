@@ -214,6 +214,13 @@ public final class CharacterMenu {
     // ------------------------------------------------------------------ 職業
 
     /** 呼叫端先確認這個世界可以選職業。 */
+    /** 重設職業（點了關閉選單，在聊天室說明並要求輸入 confirm）。 */
+    private volatile java.util.function.Consumer<Player> classReset;
+
+    public void setClassReset(java.util.function.Consumer<Player> classReset) {
+        this.classReset = classReset;
+    }
+
     public void openClasses(Player p) {
         if (profile(p).isPresent()) {
             editors.open(p, classes(p));
@@ -252,6 +259,14 @@ public final class CharacterMenu {
         b.button(4, () -> summary(p), c -> { });
         b.button(22, () -> Icons.of(Material.EXPERIENCE_BOTTLE, "屬性", Theme.NAME, List.of("分配屬性點")),
                 c -> editors.open(c.player(), attributes(c.player())));
+        if (classReset != null) {
+            b.button(26, () -> Icons.of(Material.BARRIER, "重設職業", Theme.NAME,
+                    List.of("等級與經驗保留，職業清空可以重選", "技能點退回，技能列清空", "點一下在聊天室看費用並確認")),
+                    c -> {
+                        c.player().closeInventory();
+                        classReset.accept(c.player());
+                    });
+        }
         return b.build();
     }
 

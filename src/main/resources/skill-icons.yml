@@ -1,0 +1,111 @@
+# FoilaRPG 技能圖示（技能模式快捷欄 1～8 的物品長什麼樣子）
+#
+# 技能模式中，快捷欄 1～8 放技能列的技能圖示、第 9 格放「技能模式」物品。圖示物品是 material 這種材質，
+# 再加上 custom_model_data 編號，材質包照編號換成技能圖片。
+#
+# 換圖：改 tools/skill-icons/textures/<技能 id>.png（32×32 或 16×16 PNG），再跑
+#   java tools/SkillIconPack.java <這個檔> tools/skill-icons/textures foilarpg-skills-overlay.zip
+# 產生的 *overlay*.zip 放進伺服器的 tools\ 資料夾，用 add-overlay.ps1 合併進材質包。
+# 改了編號或材質時，材質包也要用同一份檔案重新產生，兩邊才對得上。
+#
+# 改完這個檔要重開伺服器才生效。編號不可重複，範圍 1～16777216。
+config-version: 1
+
+# 圖示物品的材質（建議用遊戲裡很少拿在手上的物品）
+material: KNOWLEDGE_BOOK
+
+# 第 9 格「技能模式」物品
+mode-item: 31000
+# 技能列空格
+empty-slot: 31001
+
+# 技能 id: custom_model_data 編號（被動技能也有圖示，技能樹選單之後會用到）
+skills:
+  iron_skin: 31010    # 鐵皮（warrior）
+  shield_wall: 31011    # 盾牆（warrior）
+  taunt_roar: 31012    # 挑釁怒吼（warrior）
+  fortitude: 31013    # 堅韌（warrior）
+  last_stand: 31014    # 背水一戰（warrior）
+  aegis: 31015    # 神盾（warrior）
+  berserk: 31016    # 狂怒（warrior）
+  whirlwind: 31017    # 旋風斬（warrior）
+  bloodlust: 31018    # 嗜血（warrior）
+  frenzy: 31019    # 狂熱（warrior）
+  rampage: 31020    # 暴走（warrior）
+  bladestorm: 31021    # 劍刃風暴（warrior）
+  heavy_strike: 31022    # 重擊（warrior）
+  weapon_mastery: 31023    # 武器精通（warrior）
+  charge: 31024    # 衝鋒（warrior）
+  sunder: 31025    # 破甲（warrior）
+  executioner: 31026    # 處刑者（warrior）
+  earthshatter: 31027    # 裂地（warrior）
+  bulwark: 31028    # 壁壘（guardian）
+  retaliation: 31029    # 反擊架勢（guardian）
+  blood_rage: 31030    # 血怒（berserker）
+  reckless_strike: 31031    # 捨身斬（berserker）
+  eagle_eye: 31032    # 鷹眼（ranger）
+  power_shot: 31033    # 強力射擊（ranger）
+  piercing: 31034    # 穿甲箭（ranger）
+  volley: 31035    # 齊射（ranger）
+  deadeye: 31036    # 神射手（ranger）
+  arrow_rain: 31037    # 箭雨（ranger）
+  snare_trap: 31038    # 絆索陷阱（ranger）
+  herbalism: 31039    # 草藥學（ranger）
+  venom_shot: 31040    # 毒箭（ranger）
+  hunters_mark: 31041    # 獵人印記（ranger）
+  trapper_instinct: 31042    # 陷阱直覺（ranger）
+  explosive_trap: 31043    # 爆裂陷阱（ranger）
+  light_step: 31044    # 輕身（ranger）
+  roll: 31045    # 翻滾（ranger）
+  wind_walk: 31046    # 疾風步（ranger）
+  acrobat: 31047    # 特技（ranger）
+  quick_draw: 31048    # 快速拔箭（ranger）
+  phantom_strikes: 31049    # 幻影連擊（ranger）
+  steady_aim: 31050    # 穩定瞄準（sniper）
+  headshot: 31051    # 爆頭（sniper）
+  trap_mastery: 31052    # 陷阱大師（trapper）
+  bear_trap: 31053    # 捕獸夾（trapper）
+  fireball: 31054    # 火球術（mage）
+  ignite: 31055    # 引燃（mage）
+  flame_wave: 31056    # 烈焰波（mage）
+  pyromancy: 31057    # 火焰精通（mage）
+  combustion: 31058    # 燃燒（mage）
+  meteor: 31059    # 隕石（mage）
+  frost_bolt: 31060    # 寒冰箭（mage）
+  frost_armor: 31061    # 冰甲（mage）
+  frost_nova: 31062    # 冰霜新星（mage）
+  ice_barrier: 31063    # 寒冰屏障（mage）
+  permafrost: 31064    # 永凍（mage）
+  blizzard: 31065    # 暴風雪（mage）
+  blink: 31066    # 閃現（mage）
+  arcane_mind: 31067    # 秘法心智（mage）
+  arcane_missiles: 31068    # 秘法飛彈（mage）
+  mana_shield: 31069    # 法力護盾（mage）
+  focus: 31070    # 專注（mage）
+  time_warp: 31071    # 時間扭曲（mage）
+  elemental_mastery: 31072    # 元素精通（elementalist）
+  chain_lightning: 31073    # 連鎖閃電（elementalist）
+  temporal_flux: 31074    # 時間流動（chronomancer）
+  stasis: 31075    # 時間凝滯（chronomancer）
+  heal: 31076    # 治療術（priest）
+  devotion: 31077    # 虔誠（priest）
+  renew: 31078    # 恢復（priest）
+  purify: 31079    # 淨化（priest）
+  grace: 31080    # 恩典（priest）
+  sanctuary: 31081    # 聖域（priest）
+  blessing: 31082    # 祝福（priest）
+  inner_fire: 31083    # 心火（priest）
+  holy_shield: 31084    # 聖盾（priest）
+  fortify: 31085    # 強化（priest）
+  steadfast: 31086    # 堅定（priest）
+  divine_intervention: 31087    # 神聖干預（priest）
+  smite: 31088    # 懲擊（priest）
+  zeal: 31089    # 熱忱（priest）
+  holy_fire: 31090    # 聖火（priest）
+  penance: 31091    # 苦修（priest）
+  wrath: 31092    # 天譴（priest）
+  judgement: 31093    # 審判（priest）
+  sacred_light: 31094    # 聖光（cleric）
+  mass_heal: 31095    # 群體治療（cleric）
+  curse_lore: 31096    # 咒術知識（hexer）
+  hex: 31097    # 妖術（hexer）

@@ -391,6 +391,84 @@ public final class ProfileService {
                 modeProfile(snap.uuid()));
     }
 
+
+    // ---- 管理員與重設職業用 ----
+
+    public LevelCurve curve() {
+        return curve;
+    }
+
+    public int skillPointsPerLevel() {
+        return settings.skillPointsPerLevel();
+    }
+
+    /** 玩家資料是否已在記憶體（線上且讀檔完成）。 */
+    public boolean loaded(UUID uuid) {
+        return cache.containsKey(uuid);
+    }
+
+    /**
+     * 線上玩家在某個進度群組的資料（不一定是目前生效的那份）；那個群組還沒有資料時建立 1 級的新資料。
+     * 玩家不在線或還沒讀完檔時 empty。
+     */
+    public Optional<PlayerProfile> profileFor(UUID uuid, String group) {
+        Records r = cache.get(uuid);
+        if (r == null || group == null) {
+            return Optional.empty();
+        }
+        return Optional.of(r.byGroup.computeIfAbsent(group, g -> new PlayerProfile(uuid, r.name)));
+    }
+
+    /** 這個進度群組是不是玩家目前生效的那份；是的話重算並套用屬性。任何執行緒都可呼叫。 */
+    public boolean refreshIfActive(Player player, String group) {
+        Records r = cache.get(player.getUniqueId());
+        if (r == null || !group.equals(r.active)) {
+            return false;
+        }
+        refresh(player);
+        return true;
+    }
+
+    /** 離線編輯時玩家上線了：改用線上的方式重試。 */
+    public static final class PlayerOnlineException extends RuntimeException {
+        public PlayerOnlineException() {
+            super("玩家剛好上線，請再執行一次");
+        }
+    }
+
+    /**
+     * 離線玩家：讀出某個進度群組的資料、套用 {@code op}、有變動就寫回（資料版本 +1）。
+     * 排在這位玩家的其他讀寫之後依序執行；開始時如果玩家已經上線（登入讀檔排在後面也一樣），
+     * 不改任何資料並以 {@link PlayerOnlineException} 結束，避免線上那份較舊的資料之後蓋掉，或這次的修改被蓋掉。
+     */
+    public <T> CompletableFuture<T> editOffline(UUID uuid, String name, String group,
+                                                java.util.function.Function<PlayerProfile, T> op) {
+        return sequencer.submit(uuid, () -> {
+            if (sessions.containsKey(uuid)) {
+                return CompletableFuture.failedFuture(new PlayerOnlineException());
+            }
+            return repo.loadAll(uuid, name).thenCompose(all -> {
+                if (sessions.containsKey(uuid)) {
+                    throw new PlayerOnlineException();
+                }
+                PlayerProfile.Snapshot snap = all.getOrDefault(group,
+                        new PlayerProfile.Snapshot(uuid, name, null, 1, 0L, 0, 0, Map.of(), java.util.Set.of()));
+                PlayerProfile profile = new PlayerProfile(snap);
+                long before = profile.revision();
+                T result = op.apply(profile);
+                if (profile.revision() == before) {
+                    return CompletableFuture.completedFuture(result);
+                }
+                return repo.save(group, profile.snapshot()).thenApply(written -> {
+                    if (!written) {
+                        throw new IllegalStateException("資料庫已有較新的資料，這次修改沒有寫入，請再執行一次");
+                    }
+                    return result;
+                });
+            });
+        });
+    }
+
     public Optional<RpgClass> currentClass(PlayerProfile profile) {
         String id = profile.classId();
         return id == null ? Optional.empty() : classes.find(id);

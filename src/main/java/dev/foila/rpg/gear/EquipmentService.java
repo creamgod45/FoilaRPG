@@ -53,6 +53,14 @@ public final class EquipmentService {
         return c == null ? List.of() : c.modifiers();
     }
 
+    /** 技能模式中主手是技能模式物品：改用進入時手上的武器算屬性。 */
+    private volatile java.util.function.Function<UUID, java.util.Optional<ItemStack>> mainHandOverride =
+            id -> java.util.Optional.empty();
+
+    public void setMainHandOverride(java.util.function.Function<UUID, java.util.Optional<ItemStack>> f) {
+        this.mainHandOverride = f == null ? id -> java.util.Optional.empty() : f;
+    }
+
     public void forget(UUID uuid) {
         cache.remove(uuid);
     }
@@ -64,7 +72,8 @@ public final class EquipmentService {
         }
         int level = profiles.get(player.getUniqueId()).map(PlayerProfile::level).orElse(1);
         PlayerInventory inv = player.getInventory();
-        ItemStack[] worn = {inv.getItemInMainHand(), inv.getHelmet(), inv.getChestplate(), inv.getLeggings(),
+        ItemStack mainHand = mainHandOverride.apply(player.getUniqueId()).orElseGet(inv::getItemInMainHand);
+        ItemStack[] worn = {mainHand, inv.getHelmet(), inv.getChestplate(), inv.getLeggings(),
                 inv.getBoots(), inv.getItemInOffHand()};
         GearSlot[] slots = {GearSlot.WEAPON, GearSlot.HELMET, GearSlot.CHEST, GearSlot.LEGS, GearSlot.BOOTS,
                 GearSlot.OFFHAND};

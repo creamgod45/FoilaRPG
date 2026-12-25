@@ -11,8 +11,13 @@ author: Laifu
 commands:
   foila:
     description: FoilaRPG 指令（status、class、advance、attr、skills、unlock、bind、mode、boss、bench）
-    usage: /foila <status|class|advance|attr|skills [reset]|unlock|bind|mode|boss|bench>
+    usage: /foila <status|class [reset]|advance|attr|skills [reset]|unlock|bind|mode|skillmode|boss|bench>
     permission: foila.use
+  foilaadmin:
+    aliases: [fadmin]
+    description: 管理員調整玩家資料（線上或離線）：查看、重設或代選職業、轉職、屬性、經驗與等級、技能點
+    usage: /foilaadmin <info|class|attr|xp|level|skills|cooldown> <玩家> ...（最後可加 group=<進度群組>）
+    permission: foila.admin.player
   foiladb:
     description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
     usage: /foiladb <status|list|verify|backups|migrate|rollback>
@@ -90,4 +95,36 @@ permissions:
     default: op
   foila.admin.vfx:
     description: 技能特效管理（reload、quality、on、off、test、stats）
+    default: op
+  foila.admin.player:
+    description: 使用 /foilaadmin（各子指令另外需要下面的權限）
+    default: op
+    children:
+      foila.admin.player.info: true
+      foila.admin.player.class: true
+      foila.admin.player.attr: true
+      foila.admin.player.xp: true
+      foila.admin.player.level: true
+      foila.admin.player.skills: true
+      foila.admin.player.cooldown: true
+  foila.admin.player.info:
+    description: 查看玩家的職業、等級、經驗、點數（/foilaadmin info）
+    default: op
+  foila.admin.player.class:
+    description: 重設職業、代選職業、轉職與取消轉職（/foilaadmin class）
+    default: op
+  foila.admin.player.attr:
+    description: 調整屬性的已分配點數與可分配屬性點、退回屬性（/foilaadmin attr）
+    default: op
+  foila.admin.player.xp:
+    description: 調整經驗（/foilaadmin xp）
+    default: op
+  foila.admin.player.level:
+    description: 調整等級（/foilaadmin level）
+    default: op
+  foila.admin.player.skills:
+    description: 調整技能點、免費重置技能樹（/foilaadmin skills）
+    default: op
+  foila.admin.player.cooldown:
+    description: 清掉玩家重設職業的冷卻（/foilaadmin cooldown）
     default: op

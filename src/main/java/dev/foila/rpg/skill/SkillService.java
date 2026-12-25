@@ -85,6 +85,17 @@ public final class SkillService {
         this.executor = executor;
     }
 
+    /** 技能模式的背包（存背包、空背包、技能圖示）；沒有設定時技能模式不動背包（測試用）。 */
+    private volatile dev.foila.rpg.skill.mode.SkillModeInventory modeInventory;
+
+    public void setModeInventory(dev.foila.rpg.skill.mode.SkillModeInventory inv) {
+        this.modeInventory = inv;
+    }
+
+    public dev.foila.rpg.skill.mode.SkillModeInventory modeInventory() {
+        return modeInventory;
+    }
+
     public SkillSystemSettings settings() {
         return settings;
     }
@@ -107,6 +118,7 @@ public final class SkillService {
     }
 
     public void onQuit(UUID uuid) {
+        // 背包已在 SkillModeListener 的下線事件（LOWEST）還原
         State st = states.remove(uuid);
         if (st != null && st.ticker != null) {
             st.ticker.cancel();
@@ -126,7 +138,11 @@ public final class SkillService {
 
     public boolean inMode(UUID uuid) {
         State st = states.get(uuid);
-        return st != null && st.mode;
+        if (st != null && st.mode) {
+            return true;
+        }
+        dev.foila.rpg.skill.mode.SkillModeInventory inv = modeInventory;
+        return inv != null && inv.active(uuid);
     }
 
     /**
@@ -149,27 +165,39 @@ public final class SkillService {
         }
     }
 
-    /** 切換技能模式；回傳切換後的狀態。不能用技能的世界一律回到一般模式。 */
+    /** 切換技能模式；回傳切換後的狀態。不能用技能的世界一律回到一般模式。在玩家的執行緒上呼叫。 */
     public boolean toggleMode(Player player) {
         State st = states.get(player.getUniqueId());
         if (st == null) {
             return false;
         }
-        st.mode = !st.mode && allowedIn(player);
         if (st.mode) {
-            player.sendActionBar(Component.text("技能模式：快捷欄 1～4 施放技能，再按 F 回到一般模式",
-                    NamedTextColor.GOLD));
-        } else {
-            player.sendActionBar(Component.text("一般模式", NamedTextColor.GRAY));
+            exitMode(player);
+            return false;
         }
-        return st.mode;
+        if (!allowedIn(player)) {
+            return false;
+        }
+        dev.foila.rpg.skill.mode.SkillModeInventory inv = modeInventory;
+        if (inv != null && !inv.enter(player)) {
+            return false;
+        }
+        st.mode = true;
+        player.sendActionBar(Component.text("技能模式：快捷欄 1～8 施放技能，再按 F 回到一般模式（背包會還原）",
+                NamedTextColor.GOLD));
+        return true;
     }
 
-    /** 強制離開技能模式（換世界、死亡）。 */
+    /** 強制離開技能模式（換世界、死亡、下線、換遊戲模式）：還原背包。在玩家的執行緒上呼叫。 */
     public void exitMode(Player player) {
         State st = states.get(player.getUniqueId());
-        if (st != null && st.mode) {
+        boolean was = st != null && st.mode;
+        if (st != null) {
             st.mode = false;
+        }
+        dev.foila.rpg.skill.mode.SkillModeInventory inv = modeInventory;
+        boolean restored = inv != null && inv.exit(player);
+        if (was || restored) {
             player.sendActionBar(Component.text("一般模式", NamedTextColor.GRAY));
         }
     }
@@ -348,7 +376,11 @@ public final class SkillService {
                 profiles.refreshStats(player);
             }
             if (st.mode && !allowed) {
-                st.mode = false;
+                exitMode(player);
+            }
+            dev.foila.rpg.skill.mode.SkillModeInventory inv = modeInventory;
+            if (st.mode && inv != null) {
+                inv.tick(player);
             }
             // 不能用技能的世界（例如城市）完全不顯示技能動作列，包括殘留的怒氣。
             if (allowed && (st.mode || (st.pool != null && st.pool.kind() == ResourceKind.RAGE && st.pool.current() > 0))) {
@@ -373,11 +405,10 @@ public final class SkillService {
             List<String> loadout = profiles.get(player.getUniqueId()).map(PlayerProfile::loadout).orElse(List.of());
             for (int i = 0; i < loadout.size(); i++) {
                 String id = loadout.get(i);
-                sb.append("　").append(i + 1).append(' ');
                 if (id.isEmpty()) {
-                    sb.append('－');
                     continue;
                 }
+                sb.append("　").append(i + 1).append(' ');
                 String name = profiles.skills().find(id).map(SkillTree.Skill::name).orElse(id);
                 double left = cooldownLeft(player.getUniqueId(), id);
                 sb.append(name).append(left > 0 ? " " + left + "s" : " ✔");

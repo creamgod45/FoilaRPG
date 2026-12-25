@@ -109,6 +109,10 @@ public final class FoilaRPG extends JavaPlugin {
     private dev.foila.rpg.gear.GearSettings gearSettings;
     private dev.foila.rpg.guild.GuildSettings guildSettings;
     private dev.foila.rpg.resourcepack.ResourcePackService resourcePacks;
+    private dev.foila.rpg.config.ClassResetSettings classResetSettings = dev.foila.rpg.config.ClassResetSettings.DEFAULTS;
+    private dev.foila.rpg.config.SkillModeSettings skillModeSettings = dev.foila.rpg.config.SkillModeSettings.DEFAULTS;
+    private dev.foila.rpg.config.SkillIconSettings skillIcons = dev.foila.rpg.config.SkillIconSettings.DEFAULTS;
+    private dev.foila.rpg.skill.mode.SkillModeInventory skillModeInventory;
 
     @Override
     public void onEnable() {
@@ -116,6 +120,7 @@ public final class FoilaRPG extends JavaPlugin {
         saveResourceIfMissing("skills.yml");
         saveResourceIfMissing("equipment.yml");
         saveResourceIfMissing("guild.yml");
+        saveResourceIfMissing("skill-icons.yml");
         saveResourceIfMissing(dev.foila.rpg.resourcepack.ResourcePackService.FILE);
         saveResourceIfMissing(dev.foila.rpg.vfx.VfxService.FILE);
         Path data = getDataFolder().toPath();
@@ -168,6 +173,17 @@ public final class FoilaRPG extends JavaPlugin {
                     m -> org.bukkit.Material.matchMaterial(m) != null, skillProblems);
             guildSettings = dev.foila.rpg.guild.GuildSettings.load(
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "guild.yml")), currencyIds, skillProblems);
+            classResetSettings = dev.foila.rpg.config.ClassResetSettings.load(getConfig(), currencyIds, skillProblems);
+            skillModeSettings = dev.foila.rpg.config.SkillModeSettings.load(getConfig(), skillProblems);
+            List<String> iconWarnings = new ArrayList<>();
+            skillIcons = dev.foila.rpg.config.SkillIconSettings.load(
+                    YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skill-icons.yml")),
+                    skills.all().stream().map(SkillTree.Skill::id).collect(Collectors.toSet()),
+                    m -> { org.bukkit.Material mat = org.bukkit.Material.matchMaterial(m); return mat != null && mat.isItem(); },
+                    skillProblems, iconWarnings);
+            if (!iconWarnings.isEmpty()) {
+                getLogger().warning("skill-icons.yml：" + iconWarnings.size() + " 個提醒，例如：" + iconWarnings.get(0));
+            }
             if (!skillProblems.isEmpty()) {
                 throw new IllegalArgumentException(String.join("；", skillProblems));
             }
@@ -397,6 +413,20 @@ public final class FoilaRPG extends JavaPlugin {
             return all;
         });
         skillService.addTickHook(equipment::check);
+        // 技能模式改版：背包存檔後清空、快捷欄 1～8 技能圖示、第 9 格固定；模式中照算進入時手上武器的屬性
+        dev.foila.rpg.skill.mode.SkillModeItems modeItems = new dev.foila.rpg.skill.mode.SkillModeItems(this, skillIcons);
+        skillModeInventory = new dev.foila.rpg.skill.mode.SkillModeInventory(
+                new dev.foila.rpg.skill.mode.StashFiles(getDataFolder().toPath().resolve("skillmode")), modeItems,
+                profiles, getLogger());
+        skillModeInventory.setCooldownSource(skillService::cooldownLeft);
+        skillService.setModeInventory(skillModeInventory);
+        equipment.setMainHandOverride(skillModeInventory::weaponOf);
+        getServer().getPluginManager().registerEvents(
+                new dev.foila.rpg.skill.mode.SkillModeListener(skillService, skillModeInventory, skillModeSettings), this);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            final dev.foila.rpg.skill.mode.SkillModeInventory inv = skillModeInventory;
+            p.getScheduler().run(this, t -> inv.recover(p, "插件啟用"), null);
+        }
         getServer().getPluginManager().registerEvents(new dev.foila.rpg.gear.GearListener(this, equipment), this);
         dev.foila.rpg.gear.GearCommand gearCmd = new dev.foila.rpg.gear.GearCommand(this, equipment, economy, getLogger());
         getCommand("foilagear").setExecutor(gearCmd);
@@ -419,6 +449,7 @@ public final class FoilaRPG extends JavaPlugin {
         characterMenu.setSkillTree(skillMenu::open);
         characterMenu.setSync(worldModes::sync);
         cmd.setCharacterMenu(characterMenu, advanceService);
+        startPlayerAdmin(cmd, characterMenu);
         cmd.setWorldModes(worldModes);
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
@@ -438,6 +469,56 @@ public final class FoilaRPG extends JavaPlugin {
         }
         getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
                 + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
+    }
+
+    /** 玩家重設職業（/foila class reset）與管理員調整玩家資料（/foilaadmin）。 */
+    private void startPlayerAdmin(FoilaCommand cmd, dev.foila.rpg.menu.CharacterMenu characterMenu) {
+        dev.foila.rpg.admin.ProfileAdmin admin = new dev.foila.rpg.admin.ProfileAdmin(
+                new dev.foila.rpg.admin.ProfileAdmin.Context(skills, classes, profiles.curve(),
+                        profiles.skillPointsPerLevel(), profiles.formulas().attributePointsPerLevel(), settings.levelCap()));
+        Path data = getDataFolder().toPath();
+        dev.foila.rpg.admin.PlayerAuditLog audit = new dev.foila.rpg.admin.PlayerAuditLog(
+                data.resolve("logs").resolve("player-admin.log"), getLogger());
+        dev.foila.rpg.admin.ClassResetCooldowns cooldowns = new dev.foila.rpg.admin.ClassResetCooldowns(
+                data.resolve("data").resolve("class-reset.properties"), getLogger());
+        dev.foila.rpg.admin.ClassResetService reset = new dev.foila.rpg.admin.ClassResetService(classResetSettings,
+                profiles, economy, skillService, admin, cooldowns, audit,
+                id -> profiles.activeGroup(id).orElse(dev.foila.rpg.storage.ProfileStore.DEFAULT_GROUP));
+        cmd.setClassReset(reset);
+        characterMenu.setClassReset(p -> reset.request(p, false));
+        dev.foila.rpg.admin.AdminPlayerService service = new dev.foila.rpg.admin.AdminPlayerService(this, profiles,
+                skillService, admin, audit, getLogger(), this::progressionGroups, this::classesInProgressionGroup);
+        dev.foila.rpg.admin.AdminCommand adminCmd = new dev.foila.rpg.admin.AdminCommand(service, cooldowns,
+                classResetSettings.refundAttributes());
+        getCommand("foilaadmin").setExecutor(adminCmd);
+        getCommand("foilaadmin").setTabCompleter(adminCmd);
+    }
+
+    /** 所有進度群組（每個背包群組對應的進度群組，加上預設的 rpg）。 */
+    private Set<String> progressionGroups() {
+        Set<String> out = new java.util.TreeSet<>();
+        out.add(dev.foila.rpg.storage.ProfileStore.DEFAULT_GROUP);
+        dev.foila.rpg.world.WorldModeRules r = worldModes.rules();
+        for (String g : worldGroups.get().inventoryGroups()) {
+            out.add(r.progressionOfGroup(g));
+        }
+        return out;
+    }
+
+    /** 這個進度群組有沒有職業生效的世界（城市沒有：不能改職業與技能）。 */
+    private boolean classesInProgressionGroup(String group) {
+        dev.foila.rpg.world.WorldModeRules r = worldModes.rules();
+        boolean any = false;
+        for (String g : worldGroups.get().inventoryGroups()) {
+            if (r.progressionOfGroup(g).equals(group)) {
+                any = true;
+                if (r.profile(r.modeOfGroup(g)).classes()) {
+                    return true;
+                }
+            }
+        }
+        // 沒有任何背包群組對到這個進度群組（例如只有舊資料的 rpg）：當作 RPG 世界
+        return !any && group.equals(dev.foila.rpg.storage.ProfileStore.DEFAULT_GROUP);
     }
 
     /** 把每種模式的規則與各背包群組的模式寫進 log。 */
@@ -587,6 +668,10 @@ public final class FoilaRPG extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (skillModeInventory != null) {
+            // 在自己執行緒上的玩家先還原背包；其他人的背包檔留著，下次登入還原
+            skillModeInventory.shutdown();
+        }
         if (resourcePacks != null) {
             resourcePacks.shutdown();
         }

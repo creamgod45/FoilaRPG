@@ -28,7 +28,14 @@ import java.util.Set;
 public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "menu", "unlock",
-            "bind", "mode", "boss", "bench");
+            "bind", "mode", "skillmode", "boss", "bench");
+
+    private dev.foila.rpg.admin.ClassResetService classReset;
+
+    /** 玩家重設職業（/foila class reset）。 */
+    public void setClassReset(dev.foila.rpg.admin.ClassResetService classReset) {
+        this.classReset = classReset;
+    }
 
     private final ProfileService profiles;
     private final BossService boss;
@@ -89,7 +96,7 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage(Component.text("用法：/foila status|class|advance|attr|skills|unlock|bind|mode|boss|bench",
+            sender.sendMessage(Component.text("用法：/foila status|class [reset]|advance|attr|skills|unlock|bind|mode|boss|bench",
                     NamedTextColor.YELLOW));
             return true;
         }
@@ -97,7 +104,13 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             case "status" -> requirePlayer(sender, this::status);
             case "class" -> requirePlayer(sender, p -> {
                 if (classAndSkillAllowed(p, false)) {
-                    if (args.length < 2 && characterMenu != null) {
+                    if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {
+                        if (classReset == null) {
+                            p.sendMessage(Component.text("重設職業尚未啟用", NamedTextColor.RED));
+                        } else {
+                            classReset.request(p, args.length >= 3 && args[2].equalsIgnoreCase("confirm"));
+                        }
+                    } else if (args.length < 2 && characterMenu != null) {
                         characterMenu.openClasses(p);
                     } else {
                         chooseClass(p, args);
@@ -144,8 +157,14 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                     bind(p, args);
                 }
             });
-            case "mode" -> requirePlayer(sender, p -> {
-                if (skillService != null && classAndSkillAllowed(p, true)) {
+            case "mode", "skillmode", "sm" -> requirePlayer(sender, p -> {
+                if (skillService == null) {
+                    return;
+                }
+                // 已在技能模式：一律可以離開（不管現在在哪個世界）
+                if (skillService.inMode(p.getUniqueId())) {
+                    skillService.exitMode(p);
+                } else if (classAndSkillAllowed(p, true)) {
                     skillService.toggleMode(p);
                 }
             });
@@ -305,13 +324,13 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                 p.sendMessage(Component.text("    " + skill.description(), NamedTextColor.DARK_GRAY));
             }
         }
-        p.sendMessage(Component.text("學技能：/foila unlock <id>　放進技能列：/foila bind <1-4> <id>　重置：/foila skills reset",
+        p.sendMessage(Component.text("學技能：/foila unlock <id>　放進技能列：/foila bind <1-8> <id>　重置：/foila skills reset",
                 NamedTextColor.YELLOW));
     }
 
     private void bind(Player p, String[] args) {
         if (args.length < 3) {
-            p.sendMessage(Component.text("用法：/foila bind <1-4> <技能 id|clear>", NamedTextColor.YELLOW));
+            p.sendMessage(Component.text("用法：/foila bind <1-8> <技能 id|clear>", NamedTextColor.YELLOW));
             return;
         }
         int slot;
@@ -496,15 +515,19 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 2) {
             return switch (args[0].toLowerCase(Locale.ROOT)) {
-                case "class" -> filter(profiles.classes().all().stream().filter(RpgClass::defaultClass)
-                        .map(RpgClass::id).toList(), args[1]);
+                case "class" -> {
+                    List<String> o = new ArrayList<>(profiles.classes().all().stream().filter(RpgClass::defaultClass)
+                            .map(RpgClass::id).toList());
+                    o.add("reset");
+                    yield filter(o, args[1]);
+                }
                 case "unlock" -> filter(sender instanceof Player p
                         ? profiles.skills().forLineage(profiles.lineage(p.getUniqueId())).stream().map(SkillTree.Skill::id).toList()
                         : profiles.skills().all().stream().map(SkillTree.Skill::id).toList(), args[1]);
                 case "advance" -> filter(sender instanceof Player p ? profiles.get(p.getUniqueId())
                         .map(pp -> profiles.classes().advancementsOf(pp.classId()).stream().map(RpgClass::id).toList())
                         .orElse(List.of()) : List.of(), args[1]);
-                case "bind" -> filter(List.of("1", "2", "3", "4"), args[1]);
+                case "bind" -> filter(List.of("1", "2", "3", "4", "5", "6", "7", "8"), args[1]);
                 case "skills" -> filter(List.of("reset"), args[1]);
                 case "boss" -> filter(List.of("spawn", "status"), args[1]);
                 default -> List.of();
@@ -516,6 +539,9 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                     .orElse(List.of()));
             ids.add("clear");
             return filter(ids, args[2]);
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("class") && args[1].equalsIgnoreCase("reset")) {
+            return filter(List.of("confirm"), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("skills") && args[1].equalsIgnoreCase("reset")) {
             return filter(List.of("confirm"), args[2]);

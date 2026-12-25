@@ -111,20 +111,22 @@ class SkillSystemTest {
         SkillTree t = tree();
         PlayerProfile p = new PlayerProfile(new PlayerProfile.Snapshot(UUID.randomUUID(), "a", "warrior", 10, 0, 5, 0,
                 Map.of(), Set.of(), 0, List.of(), 0));
-        Assertions.assertEquals(List.of("", "", "", ""), p.loadout());
+        Assertions.assertEquals(List.of("", "", "", "", "", "", "", ""), p.loadout());
         Assertions.assertFalse(p.bind(0, "a1"), "還沒學會");
         Assertions.assertEquals(SkillTree.UnlockResult.OK, p.unlock(t, "a1", Set.of("warrior")));
         Assertions.assertTrue(p.bind(0, "a1"));
         Assertions.assertTrue(p.bind(2, "a1"), "同一個技能搬到另一格");
-        Assertions.assertEquals(List.of("", "", "a1", ""), p.loadout());
-        Assertions.assertFalse(p.bind(4, "a1"));
+        Assertions.assertEquals(List.of("", "", "a1", "", "", "", "", ""), p.loadout());
+        Assertions.assertTrue(p.bind(7, "a1"), "技能列有 8 格");
+        Assertions.assertFalse(p.bind(8, "a1"));
+        Assertions.assertTrue(p.bind(2, "a1"));
         Assertions.assertEquals(SkillTree.UnlockResult.OK, p.unlock(t, "a2", Set.of("warrior")));
         Assertions.assertEquals(3, p.snapshot().skillPoints());
         Assertions.assertEquals(2, p.resetSkills(t));
         PlayerProfile.Snapshot s = p.snapshot();
         Assertions.assertEquals(5, s.skillPoints());
         Assertions.assertEquals(Set.of(), s.unlocked());
-        Assertions.assertEquals(List.of("", "", "", ""), s.loadout());
+        Assertions.assertEquals(List.of("", "", "", "", "", "", "", ""), s.loadout());
         Assertions.assertEquals(1, s.skillResets());
     }
 

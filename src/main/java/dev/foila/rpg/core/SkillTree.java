@@ -26,7 +26,7 @@ public final class SkillTree {
     public enum Type {
         /** 被動：學會後永久套用屬性修飾。 */
         PASSIVE,
-        /** 主動：裝到技能列，在技能模式按 1 到 4 施放。 */
+        /** 主動：裝到技能列，在技能模式按 1 到 8 施放。 */
         ACTIVE,
         /** 終極：同主動，通常放在分支最後一層。 */
         ULTIMATE;
