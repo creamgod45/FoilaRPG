@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 15）
+# FoilaRPG 設定（config-version 16）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 15
+config-version: 16
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -212,6 +212,21 @@ world-modes:
       # 體能類：力量（近戰攻擊、負重）、體力（生命、防禦）、敏捷（移動速度、攻速、迴避）
       attributes: [str, vit, agi]
       zero-derived: [mp, matk, cooldown_reduction]
+      # 起始最大生命：取代 attributes.derived.hp 的 base（20），體力加成照算（最大生命 = 100 + 體力）
+      base-health: 100
+      # 城市的殺怪經驗，記到城市那份進度。一隻怪只看第一個符合的：citygen → mythicmobs → elitemobs → types → default。
+      # 沒有 kill-xp 的模式（RPG 世界）用 progression.mob-xp。FoilaRPG 自訂 Boss 的經驗看 boss 區段，在哪個世界打都算那邊的進度。
+      kill-xp:
+        default: 3
+        types: {ZOMBIE: 6, HUSK: 6, DROWNED: 6, ZOMBIE_VILLAGER: 6}
+        # CityGen 的敵對 NPC：hostile-patrol 敵對巡邏隊、hostile-survivor 敵對避難者的守衛
+        citygen: {hostile-patrol: 20, hostile-survivor: 25}
+        # MythicMobs：names 依內部名稱（例如 SkeletonKing: 200），沒列的用 default
+        mythicmobs:
+          default: 15
+          names: {}
+        # EliteMobs 精英怪：等級 × per-level，至少 min
+        elitemobs: {per-level: 2, min: 10}
   # Shift+F（蹲下按副手鍵）開玩家選單，依模式執行不同指令；不蹲下的 F 仍是技能模式。
   # "player: 指令" 以玩家身分執行（要有該指令權限），"console: 指令" 由主控台執行；%player% 換成玩家名稱。
   # 某個模式寫空字串 "" = 那裡不處理 Shift+F（照原版交換主副手）。enabled: false = 完全不處理（交給別的插件）。

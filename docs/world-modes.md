@@ -125,3 +125,14 @@ class-advance:
 ```
 
 轉職的順序：檢查等級與來源職業 → 檢查物品 → 扣錢 → 轉職 → 收物品；任何一步不合就不收任何東西。
+
+## 城市的起始血量與經驗來源（config v16）
+
+- `world-modes.modes.city.base-health: 100`：城市的最大生命 = 100 + 體力（取代 hp 公式的 base 20）。RPG 世界不寫就照公式。
+- `world-modes.modes.city.kill-xp`：城市的殺怪經驗，記到城市那份進度。一隻怪只看第一個符合的：
+  CityGen 敵對 NPC（`citygen:patrol` = hostile 的巡邏隊 20、有 `citygen:guard` 的敵對避難者守衛 25）→
+  MythicMobs（`names` 依內部名稱，其餘 15）→ EliteMobs（等級 × 2，至少 10）→ 原版類型（喪屍類 6）→ default 3。
+  沒有 kill-xp 的模式（RPG 世界）照舊用 `progression.mob-xp`。FoilaRPG 自訂 Boss 的經驗是 `boss.reward-xp`，在哪裡打就記到那裡的進度。
+- 其他插件給經驗：`dev.foila.rpg.api.ProgressionService`（ServicesManager）的 `grantXp(UUID, long, String reason)`，
+  記到玩家目前所在世界的進度群組；`level(UUID)`、`progressionGroup(UUID)`。CityGen 用它在撤離成功、行動任務完成、避難者任務完成時給經驗。
+- 換世界時，背包分組（world-inventories 的 health）存的血量比當下的最大生命高時，等 FoilaRPG 套上新的最大生命後補回（2、10、40 tick 各檢查一次；期間受傷或補血就不動）。

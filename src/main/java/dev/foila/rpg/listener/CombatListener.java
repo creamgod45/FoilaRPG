@@ -35,6 +35,14 @@ public final class CombatListener implements Listener {
     private final ProfileService profiles;
     private final Settings settings;
     private final Predicate<EntityDamageByEntityEvent> handledElsewhere;
+    /** 世界模式自己的殺怪經驗（城市）；empty 表示用 progression.mob-xp。 */
+    private volatile java.util.function.BiFunction<Player, LivingEntity, java.util.OptionalLong> killXp =
+            (p, e) -> java.util.OptionalLong.empty();
+
+    /** 設定依世界模式算的殺怪經驗（見 world-modes.modes.&lt;模式&gt;.kill-xp）。 */
+    public void setKillXp(java.util.function.BiFunction<Player, LivingEntity, java.util.OptionalLong> f) {
+        this.killXp = f == null ? (p, e) -> java.util.OptionalLong.empty() : f;
+    }
 
     public CombatListener(BossService boss, ProfileService profiles, Settings settings) {
         this(boss, profiles, settings, e -> false);
@@ -117,7 +125,9 @@ public final class CombatListener implements Listener {
         if (killer == null) {
             return;
         }
-        long xp = settings.mobXp().getOrDefault(dead.getType().name(), settings.defaultMobXp());
+        java.util.OptionalLong byMode = killXp.apply(killer, dead);
+        long xp = byMode.isPresent() ? byMode.getAsLong()
+                : settings.mobXp().getOrDefault(dead.getType().name(), settings.defaultMobXp());
         if (xp > 0) {
             profiles.grantXp(killer, xp);
         }

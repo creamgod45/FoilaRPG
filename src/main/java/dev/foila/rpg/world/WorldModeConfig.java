@@ -81,6 +81,7 @@ public final class WorldModeConfig {
             groups.putAll(WorldModeRules.DEFAULTS.groupModes());
         }
         Map<WorldMode, ModeProfile> profiles = new EnumMap<>(WorldMode.class);
+        Map<WorldMode, KillXpTable> killXp = new EnumMap<>(WorldMode.class);
         ConfigurationSection ms = c.getConfigurationSection("modes");
         if (ms != null) {
             for (String key : ms.getKeys(false)) {
@@ -91,10 +92,64 @@ public final class WorldModeConfig {
                 }
                 profiles.put(m.get(), profile(s, "world-modes.modes." + key,
                         WorldModeRules.DEFAULTS.profile(m.get()), problems));
+                ConfigurationSection xs = s.getConfigurationSection("kill-xp");
+                if (xs != null) {
+                    killXp.put(m.get(), killXp(xs, "world-modes.modes." + key + ".kill-xp", problems));
+                }
             }
         }
         return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key")),
-                progression(c.getConfigurationSection("progression"), problems));
+                progression(c.getConfigurationSection("progression"), problems), killXp);
+    }
+
+    /** world-modes.modes.&lt;模式&gt;.kill-xp（見 {@link KillXpTable}）。 */
+    static KillXpTable killXp(ConfigurationSection s, String path, List<String> problems) {
+        long def = nonNegative(s, "default", 0, path, problems);
+        Map<String, Long> types = longs(s.getConfigurationSection("types"), path + ".types", true, problems);
+        Map<String, Long> citygen = longs(s.getConfigurationSection("citygen"), path + ".citygen", false, problems);
+        for (String k : citygen.keySet()) {
+            if (!k.equals(KillXpTable.HOSTILE_PATROL) && !k.equals(KillXpTable.HOSTILE_SURVIVOR)) {
+                problems.add(path + ".citygen 只認得 " + KillXpTable.HOSTILE_PATROL + "、" + KillXpTable.HOSTILE_SURVIVOR + "：" + k);
+            }
+        }
+        ConfigurationSection mm = s.getConfigurationSection("mythicmobs");
+        long mythicDefault = mm == null ? def : nonNegative(mm, "default", def, path + ".mythicmobs", problems);
+        Map<String, Long> mythicNames = mm == null ? Map.of()
+                : longs(mm.getConfigurationSection("names"), path + ".mythicmobs.names", false, problems);
+        ConfigurationSection em = s.getConfigurationSection("elitemobs");
+        double perLevel = em == null ? 0 : em.getDouble("per-level", 0);
+        if (!(perLevel >= 0)) {
+            problems.add(path + ".elitemobs.per-level 不可為負數");
+            perLevel = 0;
+        }
+        long eliteMin = em == null ? def : nonNegative(em, "min", def, path + ".elitemobs", problems);
+        return new KillXpTable(def, types, citygen, mythicDefault, mythicNames, perLevel, eliteMin);
+    }
+
+    private static long nonNegative(ConfigurationSection s, String key, long d, String path, List<String> problems) {
+        if (!s.contains(key)) {
+            return d;
+        }
+        long v = s.getLong(key, -1);
+        if (!(s.isInt(key) || s.isLong(key)) || v < 0) {
+            problems.add(path + "." + key + " 必須是 0 以上的整數");
+            return d;
+        }
+        return v;
+    }
+
+    private static Map<String, Long> longs(ConfigurationSection s, String path, boolean upper, List<String> problems) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        if (s == null) {
+            return out;
+        }
+        for (String k : s.getKeys(false)) {
+            long v = nonNegative(s, k, -1, path, problems);
+            if (v >= 0) {
+                out.put(upper ? k.toUpperCase(java.util.Locale.ROOT) : k, v);
+            }
+        }
+        return out;
     }
 
     /**
@@ -166,7 +221,17 @@ public final class WorldModeConfig {
             problems.add(path + ".zero-derived 不能包含 hp（最大生命不能是 0）");
             zero.remove(DerivedStat.HP);
         }
-        return new ModeProfile(s.getBoolean("classes", d.classes()), s.getBoolean("skills", d.skills()), attrs, zero);
+        Double baseHealth = d.baseHealth();
+        if (s.contains("base-health")) {
+            double v = s.getDouble("base-health", Double.NaN);
+            if (!(v >= 1 && v <= 5000)) {
+                problems.add(path + ".base-health 必須介於 1 與 5000（起始最大生命）");
+            } else {
+                baseHealth = v;
+            }
+        }
+        return new ModeProfile(s.getBoolean("classes", d.classes()), s.getBoolean("skills", d.skills()), attrs, zero,
+                baseHealth);
     }
 
     /** 沒寫 groups 時的推測：名稱是 city 或 city 開頭（city-pvp）的背包群組是城市，其餘是 RPG 世界。 */

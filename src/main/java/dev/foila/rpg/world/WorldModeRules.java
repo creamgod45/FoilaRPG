@@ -26,6 +26,7 @@ public final class WorldModeRules {
     private final MenuKey menuKey;
     /** 背包群組 → 進度群組（設定檔 progression 寫的；沒寫的背包群組用它的模式名稱）。 */
     private final Map<String, String> progression;
+    private final Map<WorldMode, KillXpTable> killXp;
 
     public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles) {
         this(defaultMode, groupModes, profiles, MenuKey.DEFAULTS);
@@ -42,6 +43,19 @@ public final class WorldModeRules {
      */
     public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles,
                           MenuKey menuKey, Map<String, String> progression) {
+        this(defaultMode, groupModes, profiles, menuKey, progression, Map.of());
+    }
+
+    /**
+     * @param killXp 模式 → 殺怪經驗表；沒有表的模式用 progression.mob-xp
+     */
+    public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles,
+                          MenuKey menuKey, Map<String, String> progression, Map<WorldMode, KillXpTable> killXp) {
+        EnumMap<WorldMode, KillXpTable> xp = new EnumMap<>(WorldMode.class);
+        if (killXp != null) {
+            xp.putAll(killXp);
+        }
+        this.killXp = Collections.unmodifiableMap(xp);
         this.progression = Collections.unmodifiableMap(new LinkedHashMap<>(progression == null ? Map.of() : progression));
         this.menuKey = menuKey == null ? MenuKey.DEFAULTS : menuKey;
         this.defaultMode = defaultMode == null ? WorldMode.RPG : defaultMode;
@@ -69,6 +83,11 @@ public final class WorldModeRules {
 
     public WorldMode modeOfGroup(String inventoryGroup) {
         return inventoryGroup == null ? defaultMode : groupModes.getOrDefault(inventoryGroup, defaultMode);
+    }
+
+    /** 這個模式自己的殺怪經驗表；沒有時 empty（用 progression.mob-xp）。 */
+    public java.util.Optional<KillXpTable> killXp(WorldMode mode) {
+        return java.util.Optional.ofNullable(mode == null ? null : killXp.get(mode));
     }
 
     /** 設定檔寫的背包群組 → 進度群組。 */

@@ -328,10 +328,10 @@ public final class ProfileService {
     /**
      * 增加經驗（可能來自任何區域執行緒）。升級訊息與屬性套用會切回玩家自己的執行緒。
      */
-    public void grantXp(Player player, long amount) {
+    public boolean grantXp(Player player, long amount) {
         Optional<PlayerProfile> opt = get(player.getUniqueId());
-        if (opt.isEmpty()) {
-            return;
+        if (opt.isEmpty() || amount <= 0) {
+            return false;
         }
         PlayerProfile profile = opt.get();
         RpgClass cls = currentClass(profile).orElse(null);
@@ -345,6 +345,7 @@ public final class ProfileService {
                 refresh(player);
             }, null);
         }
+        return true;
     }
 
     /** 30 級進階轉職。 */

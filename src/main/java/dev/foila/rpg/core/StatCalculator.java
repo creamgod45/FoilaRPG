@@ -124,6 +124,10 @@ public final class StatCalculator {
         for (DerivedStat d : DerivedStat.values()) {
             Formulas.Derived formula = formulas.get(d);
             double value = formula.evaluate(primary);
+            if (d == DerivedStat.HP && mode.baseHealth() != null) {
+                // 這個模式的起始最大生命取代公式的 base（例如城市 100），體力加成照算
+                value += mode.baseHealth() - formula.base();
+            }
             value = (value + addDerived.getOrDefault(d, 0.0)) * (1.0 + scalarDerived.getOrDefault(d, 0.0));
             // 技能加成之後再夾一次：上限（例如暴擊率 0.75、減傷 0.8）對技能加成同樣有效
             derived.put(d, mode.zeroDerived().contains(d) ? 0.0 : formula.clamp(value));

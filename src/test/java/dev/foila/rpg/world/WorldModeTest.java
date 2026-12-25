@@ -70,7 +70,10 @@ class WorldModeTest {
         Assertions.assertEquals(0.0, city.derived(DerivedStat.MP), 1e-9, "城市的魔力上限是 0");
         Assertions.assertEquals(0.0, city.derived(DerivedStat.MATK), 1e-9, "魔攻與裝備的魔攻加成都不算");
         Assertions.assertEquals(0.0, city.derived(DerivedStat.COOLDOWN_REDUCTION), 1e-9);
-        Assertions.assertEquals(20.0, city.derived(DerivedStat.HP), 1e-9, "生命照公式算（體力 0）");
+        Assertions.assertEquals(100.0, city.derived(DerivedStat.HP), 1e-9, "城市起始最大生命 100（體力 0）");
+        Assertions.assertEquals(20.0, StatCalculator.compute(snap, mage, tree, s.formulas(), extra,
+                new ModeProfile(false, false, ModeProfile.CITY_DEFAULT.attributes(), ModeProfile.CITY_DEFAULT.zeroDerived()))
+                .derived(DerivedStat.HP), 1e-9, "沒設 base-health 時照公式（20 + 體力）");
         Assertions.assertTrue(city.derived(DerivedStat.MOVE_SPEED) > 0.1, "敏捷照樣加移動速度");
     }
 
@@ -267,5 +270,46 @@ class WorldModeTest {
         Assertions.assertEquals(PlayerProfile.AdvanceResult.WRONG_SOURCE_CLASS, p.checkAdvance(guardian));
         Assertions.assertEquals(rev, p.revision(), "檢查不改資料");
         Assertions.assertEquals("ranger", p.classId());
+    }
+
+    @Test
+    void cityKillXpAndBaseHealthFromDefaultConfig() throws Exception {
+        WorldModeRules r = WorldModeConfig.load(resource("config.yml"), Set.of("rpg", "city"));
+        Assertions.assertEquals(100.0, r.profile(WorldMode.CITY).baseHealth());
+        Assertions.assertNull(r.profile(WorldMode.RPG).baseHealth());
+        Assertions.assertTrue(r.killXp(WorldMode.RPG).isEmpty(), "RPG 世界照 progression.mob-xp");
+        KillXpTable t = r.killXp(WorldMode.CITY).orElseThrow();
+        Assertions.assertEquals(6, t.ofType("ZOMBIE"));
+        Assertions.assertEquals(3, t.ofType("SPIDER"));
+        Assertions.assertEquals(20, t.citygen().get(KillXpTable.HOSTILE_PATROL));
+        Assertions.assertEquals(25, t.citygen().get(KillXpTable.HOSTILE_SURVIVOR));
+        Assertions.assertEquals(15, t.ofMythic("AnyMob"));
+        Assertions.assertEquals(10, t.ofElite(3), "至少 min");
+        Assertions.assertEquals(40, t.ofElite(20));
+    }
+
+    @Test
+    void killXpValidationAndV16Migration() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.groups.city", "city");
+        cfg.set("world-modes.modes.city.classes", false);
+        new dev.foila.rpg.config.migration.ConfigV16CityHealthAndKillXp().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(100, cfg.getInt("world-modes.modes.city.base-health"));
+        Assertions.assertEquals(6, cfg.getInt("world-modes.modes.city.kill-xp.types.ZOMBIE"));
+        WorldModeRules r = WorldModeConfig.load(cfg, Set.of("city"));
+        Assertions.assertEquals(25, r.killXp(WorldMode.CITY).orElseThrow().citygen().get(KillXpTable.HOSTILE_SURVIVOR));
+
+        cfg.set("world-modes.modes.city.base-health", 80);
+        new dev.foila.rpg.config.migration.ConfigV16CityHealthAndKillXp().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(80, cfg.getInt("world-modes.modes.city.base-health"), "已有的值不動");
+
+        cfg.set("world-modes.modes.city.base-health", 0);
+        cfg.set("world-modes.modes.city.kill-xp.types.ZOMBIE", -1);
+        cfg.set("world-modes.modes.city.kill-xp.citygen.friendly", 5);
+        IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WorldModeConfig.load(cfg, Set.of("city")));
+        Assertions.assertTrue(ex.getMessage().contains("base-health"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("ZOMBIE"), ex.getMessage());
+        Assertions.assertTrue(ex.getMessage().contains("friendly"), ex.getMessage());
     }
 }

@@ -333,6 +333,8 @@ public final class FoilaRPG extends JavaPlugin {
         profiles.setModeProfile(worldModes::profileOf);
         // 等級、經驗、屬性點、職業、技能依進度群組各存一份（RPG 世界與末日城市分開）；換世界時換上那一份
         profiles.setProgressionGroup(worldModes::progressionGroupOfPlayer);
+        getServer().getServicesManager().register(dev.foila.rpg.api.ProgressionService.class,
+                new dev.foila.rpg.service.ProgressionApi(profiles, getLogger()), this, ServicePriority.Normal);
         worldModes.setProgressionHandler(this::onProgressionSwitch);
         boss = new BossService(this, settings.boss(), profiles, applier);
 
@@ -356,8 +358,12 @@ public final class FoilaRPG extends JavaPlugin {
         if (mythicBridge.isPresent()) {
             handledElsewhere = handledElsewhere.or(mythicBridge.get()::involvesMythicMob);
         }
-        getServer().getPluginManager().registerEvents(
-                new CombatListener(boss, profiles, settings, handledElsewhere), this);
+        CombatListener combat = new CombatListener(boss, profiles, settings, handledElsewhere);
+        // 殺怪經驗：世界模式有自己的 kill-xp（城市）就用它，記到玩家目前所在世界的進度群組
+        dev.foila.rpg.listener.KillXpResolver killXpResolver = new dev.foila.rpg.listener.KillXpResolver(this, getLogger());
+        combat.setKillXp((killer, dead) -> worldModes.rules().killXp(worldModes.modeOfPlayer(killer.getUniqueId()))
+                .map(t -> java.util.OptionalLong.of(killXpResolver.xp(t, dead))).orElse(java.util.OptionalLong.empty()));
+        getServer().getPluginManager().registerEvents(combat, this);
 
         startWorldInventories();
         startBags();

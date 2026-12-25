@@ -10,18 +10,24 @@ import java.util.Set;
  * @param skills      技能是否生效：可以學、放技能，已學技能的被動加成算進去。關閉時技能加成全部不算。
  * @param attributes  生效的基礎屬性。不在裡面的屬性一律當作 0（已分配的點數保留，只是在這個模式不算）。
  * @param zeroDerived 這個模式強制為 0 的衍生數值（例如城市的 mp、matk、cooldown_reduction）。
+ * @param baseHealth  這個模式的起始最大生命（取代 hp 公式的 base，體力加成照算）；null = 用公式的 base
  */
 public record ModeProfile(boolean classes, boolean skills, Set<PrimaryAttribute> attributes,
-                          Set<DerivedStat> zeroDerived) {
+                          Set<DerivedStat> zeroDerived, Double baseHealth) {
+
+    /** 起始最大生命用公式預設值的寫法。 */
+    public ModeProfile(boolean classes, boolean skills, Set<PrimaryAttribute> attributes, Set<DerivedStat> zeroDerived) {
+        this(classes, skills, attributes, zeroDerived, null);
+    }
 
     /** 全部生效（RPG 世界）。 */
     public static final ModeProfile FULL = new ModeProfile(true, true, EnumSet.allOf(PrimaryAttribute.class),
             Set.of());
 
-    /** 末日城市的預設：沒有職業與技能，只有力量、體力、敏捷，魔力、魔攻、冷卻縮減為 0。 */
+    /** 末日城市的預設：沒有職業與技能，只有力量、體力、敏捷，魔力、魔攻、冷卻縮減為 0，起始最大生命 100。 */
     public static final ModeProfile CITY_DEFAULT = new ModeProfile(false, false,
             EnumSet.of(PrimaryAttribute.STR, PrimaryAttribute.VIT, PrimaryAttribute.AGI),
-            EnumSet.of(DerivedStat.MP, DerivedStat.MATK, DerivedStat.COOLDOWN_REDUCTION));
+            EnumSet.of(DerivedStat.MP, DerivedStat.MATK, DerivedStat.COOLDOWN_REDUCTION), 100.0);
 
     public ModeProfile {
         attributes = attributes == null || attributes.isEmpty() ? EnumSet.noneOf(PrimaryAttribute.class)

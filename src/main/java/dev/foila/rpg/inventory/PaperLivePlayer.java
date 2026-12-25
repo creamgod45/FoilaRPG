@@ -177,6 +177,26 @@ public final class PaperLivePlayer implements WorldInventoryService.LivePlayer {
         return new GroupSnapshot(group, revision, aspects, inventory, ender, exp, health, food, effects);
     }
 
+    /**
+     * 這個群組存的血量比目前的最大生命高：通常是 FoilaRPG 還沒把這個群組的最大生命套上去（換世界時兩邊的處理順序不定），
+     * 例如從城市（最大生命 100）回 RPG 世界（最大生命 180）。等最大生命套上後補回存的血量；
+     * 期間血量有變（受傷、補血）就不動。
+     */
+    private void restoreAfterMaxHealth(double wanted, double setTo) {
+        for (long delay : new long[]{2L, 10L, 40L}) {
+            player.getScheduler().runDelayed(plugin, t -> {
+                if (!player.isValid() || player.isDead() || player.getHealth() != setTo) {
+                    return;
+                }
+                AttributeInstance max = player.getAttribute(Attribute.MAX_HEALTH);
+                double cap = max == null ? 20.0 : max.getValue();
+                if (cap > setTo) {
+                    player.setHealth(Math.min(wanted, cap));
+                }
+            }, null, delay);
+        }
+    }
+
     @Override
     public void apply(GroupSnapshot s, Set<InventoryAspect> aspects) {
         for (InventoryAspect a : aspects) {
@@ -198,7 +218,11 @@ public final class PaperLivePlayer implements WorldInventoryService.LivePlayer {
                     if (!(h > 0) || Double.isNaN(h)) {
                         h = cap;
                     }
-                    player.setHealth(Math.min(h, cap));
+                    double set = Math.min(h, cap);
+                    player.setHealth(set);
+                    if (h > cap) {
+                        restoreAfterMaxHealth(h, set);
+                    }
                 }
                 case FOOD -> {
                     player.setFoodLevel(has ? Math.max(0, Math.min(20, s.food().level())) : 20);
