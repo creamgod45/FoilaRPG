@@ -15,6 +15,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -51,7 +52,8 @@ public final class ProfileService {
     private final Formulas formulas;
     private final LevelCurve curve;
     private final AttributeApplier applier;
-    private final Map<UUID, PlayerProfile> cache = new ConcurrentHashMap<>();
+    /** 線上玩家的資料：每個進度群組一份，加上目前生效的是哪一份。 */
+    private final Map<UUID, Records> cache = new ConcurrentHashMap<>();
     private final Map<UUID, StatCalculator.Result> derivedCache = new ConcurrentHashMap<>();
     /** 線上玩家目前的登入編號；不在表中表示離線。快取寫入與移除都在此表的 compute 內進行。 */
     private final Map<UUID, Long> sessions = new ConcurrentHashMap<>();
@@ -63,6 +65,8 @@ public final class ProfileService {
     /** 玩家目前世界模式的屬性規則（城市不帶職業與技能）；沒有設定時全部生效。 */
     private volatile java.util.function.Function<UUID, dev.foila.rpg.core.ModeProfile> modeProfile =
             id -> dev.foila.rpg.core.ModeProfile.FULL;
+    /** 玩家目前所在的進度群組（任何執行緒都會呼叫）；沒有設定時全部算在 {@link ProfileStore#DEFAULT_GROUP}。 */
+    private volatile java.util.function.Function<UUID, String> progressionGroup = id -> ProfileStore.DEFAULT_GROUP;
     /** 屬性重算後的通知（例如更新法力上限）。 */
     private volatile java.util.function.BiConsumer<UUID, StatCalculator.Result> onRecompute = (id, r) -> { };
 
@@ -95,12 +99,69 @@ public final class ProfileService {
         return m == null ? dev.foila.rpg.core.ModeProfile.FULL : m;
     }
 
+    /** 設定進度群組的來源（玩家 → 目前所在世界的進度群組）。 */
+    public void setProgressionGroup(java.util.function.Function<UUID, String> f) {
+        this.progressionGroup = f == null ? id -> ProfileStore.DEFAULT_GROUP : f;
+    }
+
+    /**
+     * 一位線上玩家的全部進度：每個進度群組一份 {@link PlayerProfile}，{@code active} 是目前所在世界的那一份。
+     * 換世界只換 {@code active}，不用重新讀資料庫，所以不會跟存檔互相競爭。
+     */
+    private static final class Records {
+        final UUID uuid;
+        final String name;
+        final Map<String, PlayerProfile> byGroup = new ConcurrentHashMap<>();
+        volatile String active;
+
+        Records(UUID uuid, String name, String active) {
+            this.uuid = uuid;
+            this.name = name;
+            this.active = active;
+        }
+
+        /** 目前生效的那一份；這個進度群組還沒有資料時建立 1 級的新資料（第一次有變動時才寫入資料庫）。 */
+        PlayerProfile active() {
+            return byGroup.computeIfAbsent(active, g -> new PlayerProfile(uuid, name));
+        }
+    }
+
     public void setOnRecompute(java.util.function.BiConsumer<UUID, StatCalculator.Result> listener) {
         this.onRecompute = listener == null ? (id, r) -> { } : listener;
     }
 
+    /** 玩家目前所在進度群組的資料（RPG 世界與末日城市各一份）。 */
     public Optional<PlayerProfile> get(UUID uuid) {
-        return Optional.ofNullable(cache.get(uuid));
+        Records r = cache.get(uuid);
+        return r == null ? Optional.empty() : Optional.of(r.active());
+    }
+
+    /** 玩家目前生效的進度群組；尚未載入時 empty。 */
+    public Optional<String> activeGroup(UUID uuid) {
+        Records r = cache.get(uuid);
+        return r == null ? Optional.empty() : Optional.of(r.active);
+    }
+
+    /** 玩家在某個進度群組的資料（不一定是目前生效的那份）；沒有資料或尚未載入時 empty。 */
+    public Optional<PlayerProfile.Snapshot> snapshotOf(UUID uuid, String group) {
+        Records r = cache.get(uuid);
+        PlayerProfile p = r == null ? null : r.byGroup.get(group);
+        return p == null ? Optional.empty() : Optional.of(p.snapshot());
+    }
+
+    /**
+     * 換上另一個進度群組的資料（換世界時，在玩家的區域執行緒上呼叫）。回傳 true 表示有換；
+     * 呼叫端接著要重算並套用屬性（{@link #refreshStats}）。
+     */
+    public boolean activate(UUID uuid, String group) {
+        Records r = cache.get(uuid);
+        if (r == null || group == null || group.equals(r.active)) {
+            return false;
+        }
+        r.active = group;
+        PlayerProfile now = r.active();
+        derivedCache.put(uuid, recompute(now.snapshot()));
+        return true;
     }
 
     /** 最近一次推算的衍生數值；尚未載入的玩家回傳 empty。 */
@@ -131,30 +192,38 @@ public final class ProfileService {
     public CompletableFuture<Optional<PlayerProfile>> load(UUID uuid, String name) {
         long session = sessionCounter.incrementAndGet();
         sessions.put(uuid, session);
-        return sequencer.submit(uuid, () -> repo.load(uuid, name)).thenApply(snapshot -> {
-            PlayerProfile profile = new PlayerProfile(snapshot);
-            profile.updateName(name);
-            StatCalculator.Result derived = recompute(profile.snapshot());
-            onRecompute.accept(uuid, derived);
-            PlayerProfile[] accepted = new PlayerProfile[1];
+        return sequencer.submit(uuid, () -> repo.loadAll(uuid, name)).thenApply(all -> {
+            Records records = new Records(uuid, name, progressionGroup.apply(uuid));
+            all.forEach((group, snapshot) -> {
+                PlayerProfile p = new PlayerProfile(snapshot);
+                p.updateName(name);
+                records.byGroup.put(group, p);
+            });
+            Records[] accepted = new Records[1];
             sessions.computeIfPresent(uuid, (k, current) -> {
                 if (current == session) {
-                    cache.put(uuid, profile);
-                    derivedCache.put(uuid, derived);
-                    accepted[0] = profile;
+                    cache.put(uuid, records);
+                    accepted[0] = records;
                 }
                 return current;
             });
             if (accepted[0] == null) {
                 log.fine("玩家 " + uuid + " 的讀檔完成時已離線或已重新登入，結果已丟棄");
+                return Optional.<PlayerProfile>empty();
             }
-            return Optional.ofNullable(accepted[0]);
+            // 讀檔期間換了世界：以目前所在的進度群組為準
+            records.active = progressionGroup.apply(uuid);
+            PlayerProfile profile = records.active();
+            StatCalculator.Result derived = recompute(profile.snapshot());
+            derivedCache.put(uuid, derived);
+            onRecompute.accept(uuid, derived);
+            return Optional.of(profile);
         });
     }
 
     /** 玩家離線：結束 session、移出快取，並排入存檔。 */
     public CompletableFuture<Boolean> unload(UUID uuid) {
-        PlayerProfile[] removed = new PlayerProfile[1];
+        Records[] removed = new Records[1];
         sessions.compute(uuid, (k, current) -> {
             removed[0] = cache.remove(uuid);
             derivedCache.remove(uuid);
@@ -163,19 +232,37 @@ public final class ProfileService {
         if (removed[0] == null) {
             return CompletableFuture.completedFuture(false);
         }
-        PlayerProfile profile = removed[0];
-        return sequencer.submit(uuid, () -> repo.save(profile.snapshot()));
+        Records records = removed[0];
+        return sequencer.submit(uuid, () -> saveRecords(records));
     }
 
     /** 定時存檔與關閉時使用：為所有線上玩家排入存檔（每位玩家依序，與其他讀寫不會亂序）。 */
     public CompletableFuture<Void> saveAll() {
         CompletableFuture<?>[] futures = cache.values().stream()
-                .map(p -> sequencer.submit(p.uuid(), () -> repo.save(p.snapshot())).exceptionally(ex -> {
-                    log.log(Level.SEVERE, "存檔失敗（" + p.uuid() + "）", ex);
+                .map(r -> sequencer.submit(r.uuid, () -> saveRecords(r)).exceptionally(ex -> {
+                    log.log(Level.SEVERE, "存檔失敗（" + r.uuid + "）", ex);
                     return false;
                 }))
                 .toArray(CompletableFuture[]::new);
         return CompletableFuture.allOf(futures);
+    }
+
+    /**
+     * 依序寫入玩家每個進度群組的資料（快照在輪到它寫入時才取，所以是最新的）。
+     * revision 0 的資料（從沒變動過的新群組）不寫。回傳是否至少寫入一份。
+     */
+    private CompletableFuture<Boolean> saveRecords(Records records) {
+        CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(false);
+        for (Map.Entry<String, PlayerProfile> e : List.copyOf(records.byGroup.entrySet())) {
+            chain = chain.thenCompose(any -> {
+                PlayerProfile.Snapshot snap = e.getValue().snapshot();
+                if (snap.revision() == 0) {
+                    return CompletableFuture.completedFuture(any);
+                }
+                return repo.save(e.getKey(), snap).thenApply(written -> any || written);
+            });
+        }
+        return chain;
     }
 
     /** 等待目前已排入的所有讀寫完成，包含已離線玩家尚未寫完的存檔（關閉時使用）。 */
@@ -205,6 +292,25 @@ public final class ProfileService {
         }
         refresh(player);
         return true;
+    }
+
+    /** 一次分配最多 count 點到同一個屬性；回傳實際分配的點數。 */
+    public int spendAttributes(Player player, PrimaryAttribute attr, int count) {
+        Optional<PlayerProfile> profile = get(player.getUniqueId());
+        if (profile.isEmpty()) {
+            return 0;
+        }
+        int n = profile.get().spendAttributePoints(attr, count);
+        if (n > 0) {
+            refresh(player);
+        }
+        return n;
+    }
+
+    /** 檢查能不能轉成某個進階職業（不改資料）。 */
+    public PlayerProfile.AdvanceResult checkAdvance(UUID uuid, String classId) {
+        return get(uuid).map(p -> p.checkAdvance(classes.find(classId).orElse(null)))
+                .orElse(PlayerProfile.AdvanceResult.NOT_ADVANCED_CLASS);
     }
 
     public SkillTree.UnlockResult unlock(Player player, String skillId) {

@@ -104,6 +104,7 @@ public final class FoilaRPG extends JavaPlugin {
     private BagService bags;
     private final AtomicBoolean servicesStarted = new AtomicBoolean();
     private dev.foila.rpg.config.SkillSystemSettings skillSettings = dev.foila.rpg.config.SkillSystemSettings.DEFAULTS;
+    private dev.foila.rpg.config.ClassAdvanceSettings classAdvanceSettings = dev.foila.rpg.config.ClassAdvanceSettings.DEFAULTS;
     private dev.foila.rpg.skill.SkillService skillService;
     private dev.foila.rpg.gear.GearSettings gearSettings;
     private dev.foila.rpg.guild.GuildSettings guildSettings;
@@ -158,6 +159,8 @@ public final class FoilaRPG extends JavaPlugin {
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skills.yml")), classIds, parents);
             List<String> skillProblems = new ArrayList<>(dev.foila.rpg.skill.SkillExecutor.validate(skills));
             skillSettings = dev.foila.rpg.config.SkillSystemSettings.load(getConfig(), currencyIds, skillProblems);
+            classAdvanceSettings = dev.foila.rpg.config.ClassAdvanceSettings.load(getConfig(), currencyIds, classIds,
+                    m -> org.bukkit.Material.matchMaterial(m) != null, skillProblems);
             gearSettings = dev.foila.rpg.gear.GearSettings.load(
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "equipment.yml")), currencyIds,
                     m -> org.bukkit.Material.matchMaterial(m) != null, skillProblems);
@@ -328,6 +331,9 @@ public final class FoilaRPG extends JavaPlugin {
         AttributeApplier applier = new AttributeApplier(this);
         profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
         profiles.setModeProfile(worldModes::profileOf);
+        // 等級、經驗、屬性點、職業、技能依進度群組各存一份（RPG 世界與末日城市分開）；換世界時換上那一份
+        profiles.setProgressionGroup(worldModes::progressionGroupOfPlayer);
+        worldModes.setProgressionHandler(this::onProgressionSwitch);
         boss = new BossService(this, settings.boss(), profiles, applier);
 
         getServer().getPluginManager().registerEvents(
@@ -389,7 +395,15 @@ public final class FoilaRPG extends JavaPlugin {
         }
 
         FoilaCommand cmd = new FoilaCommand(profiles, boss, settings.levelCap(), skillService, economy);
-        cmd.setMenu(new dev.foila.rpg.skill.SkillTreeMenu(dev.foila.editor.Editors.install(this), profiles));
+        dev.foila.editor.Editors editors = dev.foila.editor.Editors.install(this);
+        dev.foila.rpg.skill.SkillTreeMenu skillMenu = new dev.foila.rpg.skill.SkillTreeMenu(editors, profiles);
+        cmd.setMenu(skillMenu);
+        dev.foila.rpg.menu.ClassAdvanceService advanceService =
+                new dev.foila.rpg.menu.ClassAdvanceService(profiles, economy, classAdvanceSettings);
+        dev.foila.rpg.menu.CharacterMenu characterMenu = new dev.foila.rpg.menu.CharacterMenu(editors, profiles,
+                advanceService, p -> worldModes.modeOfPlayer(p.getUniqueId()).displayName());
+        characterMenu.setSkillTree(skillMenu::open);
+        cmd.setCharacterMenu(characterMenu, advanceService);
         cmd.setWorldModes(worldModes);
         getCommand("foila").setExecutor(cmd);
         getCommand("foila").setTabCompleter(cmd);
@@ -421,10 +435,30 @@ public final class FoilaRPG extends JavaPlugin {
                     + (p.zeroDerived().isEmpty() ? "" : "、固定為 0：" + p.zeroDerived()));
         }
         for (String g : worldGroups.get().inventoryGroups()) {
-            getLogger().info("背包群組 " + g + " → 模式 " + r.modeOfGroup(g).id());
+            getLogger().info("背包群組 " + g + " → 模式 " + r.modeOfGroup(g).id() + "，等級與屬性的進度群組 "
+                    + r.progressionOfGroup(g));
         }
         dev.foila.rpg.world.MenuKey key = r.menuKey();
         getLogger().info("Shift+F 玩家選單：" + (key.enabled() ? "開啟 " + key.commands() : "關閉"));
+    }
+
+    /**
+     * 玩家換到另一個進度群組的世界（在玩家的執行緒上，模式切換處理之前）：換上那邊的等級、經驗、屬性點、職業與技能，
+     * 離開技能模式（技能列可能不同），重算屬性並提示。
+     */
+    private void onProgressionSwitch(Player p, String from, String to) {
+        if (profiles == null || !profiles.activate(p.getUniqueId(), to)) {
+            return;
+        }
+        if (skillService != null) {
+            skillService.leaveSkillWorld(p);
+        }
+        profiles.refreshStats(p);
+        profiles.get(p.getUniqueId()).ifPresent(pp -> {
+            dev.foila.rpg.core.PlayerProfile.Snapshot s = pp.snapshot();
+            p.sendMessage(Component.text("換成這裡的等級與屬性：等級 " + s.level() + "，屬性點 " + s.attributePoints()
+                    + "（" + from + " 的進度保留，回去時換回來）", NamedTextColor.GOLD));
+        });
     }
 
     /** 玩家換到另一種模式的世界（在玩家的執行緒上）：不能用技能的模式先清掉技能狀態，再重算屬性並提示。 */

@@ -46,6 +46,33 @@ public final class WorldModes implements WorldModeService, Listener {
     private final Map<String, WorldMode> cache = new ConcurrentHashMap<>();
     private final Map<UUID, WorldMode> players = new ConcurrentHashMap<>();
     private volatile SwitchHandler handler = (p, from, to) -> { };
+    /** 線上玩家目前的進度群組（等級、屬性點等各存一份的單位）。 */
+    private final Map<UUID, String> progression = new ConcurrentHashMap<>();
+    private volatile ProgressionHandler progressionHandler = (p, from, to) -> { };
+
+    /** 進度群組切換時 FoilaRPG 內部要做的事（換上另一份等級與屬性；在玩家的區域執行緒上、模式切換處理之前呼叫）。 */
+    public interface ProgressionHandler {
+        void onSwitch(Player player, String from, String to);
+    }
+
+    public void setProgressionHandler(ProgressionHandler handler) {
+        this.progressionHandler = handler == null ? (p, from, to) -> { } : handler;
+    }
+
+    /** 世界所屬的進度群組（任何執行緒）。 */
+    public String progressionGroupOf(String worldName) {
+        return rules.get().progressionOfGroup(groups.get().inventoryGroupOf(worldName));
+    }
+
+    /** 線上玩家目前的進度群組；不在追蹤表時看玩家所在世界，再不行就用預設模式的名稱。任何執行緒。 */
+    public String progressionGroupOfPlayer(UUID player) {
+        String g = progression.get(player);
+        if (g != null) {
+            return g;
+        }
+        Player p = Bukkit.getPlayer(player);
+        return p == null ? rules.get().defaultMode().id() : progressionGroupOf(p.getWorld().getName());
+    }
 
     public WorldModes(Plugin plugin, WorldGroupsRef groups, WorldModeRules rules, Logger log) {
         this.plugin = plugin;
@@ -131,6 +158,7 @@ public final class WorldModes implements WorldModeService, Listener {
     /** 記下已在線玩家的模式（插件啟用、重新載入時）。 */
     public void track(Player p) {
         players.put(p.getUniqueId(), modeOf(p.getWorld().getName()));
+        progression.put(p.getUniqueId(), progressionGroupOf(p.getWorld().getName()));
     }
 
     /** 最早記下進服玩家的模式，之後的讀檔與屬性重算都用得到。 */
@@ -138,11 +166,13 @@ public final class WorldModes implements WorldModeService, Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player p = event.getPlayer();
         players.put(p.getUniqueId(), modeOf(p.getWorld().getName()));
+        progression.put(p.getUniqueId(), progressionGroupOf(p.getWorld().getName()));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         players.remove(event.getPlayer().getUniqueId());
+        progression.remove(event.getPlayer().getUniqueId());
     }
 
     /** 換世界（傳送、傳送門、死亡重生到別的世界都會觸發）。用 LOWEST，讓其他插件的監聽器看到的已經是新模式的屬性。 */
@@ -155,8 +185,18 @@ public final class WorldModes implements WorldModeService, Listener {
         if (!p.isOnline()) {
             return;
         }
+        // 先記下新模式，再換進度群組：換上的那份等級與屬性用新模式的規則重算
         WorldMode now = modeOf(p.getWorld().getName());
         WorldMode before = players.put(p.getUniqueId(), now);
+        String progNow = progressionGroupOf(p.getWorld().getName());
+        String progBefore = progression.put(p.getUniqueId(), progNow);
+        if (progBefore != null && !progBefore.equals(progNow)) {
+            try {
+                progressionHandler.onSwitch(p, progBefore, progNow);
+            } catch (RuntimeException ex) {
+                log.warning("切換進度群組失敗（" + p.getName() + "，" + progBefore + " → " + progNow + "）：" + ex);
+            }
+        }
         if (before == null || before == now) {
             return;
         }

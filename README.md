@@ -8,7 +8,7 @@ FoilaRPG 提供兩邊共用的屬性與戰鬥結算，並依世界分組管理�
 ## 功能總覽
 
 ### 屬性、職業與戰鬥
-- 六大基礎屬性：力量（STR）、體力（VIT）、敏捷（AGI）、靈巧（DEX）、智力（INT）、幸運（LUK）。每升一級得到屬性點，用 `/foila attr` 分配。
+- 六大基礎屬性：力量（STR）、體力（VIT）、敏捷（AGI）、靈巧（DEX）、智力（INT）、幸運（LUK）。每升一級得到屬性點，用 `/foila attr` 分配。RPG 世界與末日城市的等級、屬性各自計算（見 docs/world-modes.md）。
 - 衍生數值由 config 的公式計算：生命、魔力、體力值、攻擊、魔攻、防禦、魔防、爆擊率與爆擊傷害、命中、迴避、傷害加成與減免、遠程加成、仇恨、韌性、冷卻縮減、移動與攻擊速度、攻擊距離、負重、掉寶率。
 - 等級與經驗：等級上限、經驗曲線、各種怪的經驗都在 config。
 - 職業：戰士（怒氣）、遊俠（能量）、法師與祭司（法力），各有基礎值與成長值；30 級轉成兩個進階職業之一（`/foila advance`）：守護者／狂戰士、狙擊手／陷阱師、元素使／時空術士、聖職者／咒術師。
@@ -64,11 +64,11 @@ FoilaRPG 提供兩邊共用的屬性與戰鬥結算，並依世界分組管理�
 | 指令 | 說明 | 權限（預設） |
 |---|---|---|
 | `/foila status` | 自己的等級、職業、屬性與衍生數值 | `foila.use`（所有人） |
-| `/foila class <職業>` | 選擇職業 | `foila.use` |
-| `/foila attr <STR\|VIT\|AGI\|DEX\|INT\|LUK>` | 分配一點屬性點 | `foila.use` |
+| `/foila class [職業]` | 選擇職業（不帶參數開職業選單） | `foila.use` |
+| `/foila attr [STR\|VIT\|AGI\|DEX\|INT\|LUK]` | 分配一點屬性點（不帶參數開屬性選單，+1／+5） | `foila.use` |
 | `/foila skills`、`/foila unlock <技能>`、`/foila menu` | 查看與解鎖技能（文字或 GUI） | `foila.use` |
 | `/foila bind <1-4> <技能\|clear>`、`/foila mode` | 設定技能列、切換技能模式（也可以按 F） | `foila.use` |
-| `/foila advance [職業]` | 30 級進階轉職 | `foila.use` |
+| `/foila advance [職業]` | 30 級進階轉職（不帶參數開轉職選單；費用見 config 的 class-advance） | `foila.use` |
 | `/foila skills reset [confirm]` | 重置技能樹（要付費） | `foila.use` |
 | `/foilagear info\|enhance\|repair\|list` | 裝備資訊、強化、修理（加 `confirm` 才執行） | `foila.use` |
 | `/foilagear give <玩家> <樣板> [稀有度\|random]` | 發裝備 | `foila.admin.gear`（OP） |

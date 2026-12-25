@@ -311,7 +311,7 @@ class SchemaUpgradePathPostgresTest {
     /** 升到 HEAD 後的共同檢查。baselineUpTo：舊版插件記錄、應被補記 baseline 的最高版本。 */
     private void assertUpgradedToHead(Env e, int baselineUpTo, boolean hadEconomy) throws Exception {
         List<SchemaMigrator.Applied> rows = applied(e);
-        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8), rows.stream().map(SchemaMigrator.Applied::version).toList());
+        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9), rows.stream().map(SchemaMigrator.Applied::version).toList());
         int lastRank = 0;
         for (SchemaMigrator.Applied a : rows) {
             Migration m = Migrations.byVersion(a.version()).orElseThrow();
@@ -332,6 +332,8 @@ class SchemaUpgradePathPostgresTest {
         // 資料保留
         Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player WHERE level = 7 AND xp = 1234 AND attr_str = 5 AND revision = 0"));
         Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player_skill WHERE skill_id = 'iron_skin'"));
+        Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player WHERE prog_group = 'rpg'"), "v9：既有資料歸 rpg");
+        Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player_skill WHERE prog_group = 'rpg'"));
         if (hadEconomy) {
             Assertions.assertEquals(2, e.count("SELECT COUNT(*) FROM foila_economy_ledger"));
             Assertions.assertEquals(2, e.count("SELECT COUNT(DISTINCT tx_id) FROM foila_economy_ledger WHERE tx_id IS NOT NULL"));
@@ -545,6 +547,22 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_rollback")) {
             buildF048777AtV4(e);
             e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));   // 備份 #1（v4）
+
+            // v9 → v8：會刪除 rpg 以外的進度群組（末日城市的等級），需要確認；玩家資料表會先備份
+            e.exec("INSERT INTO foila_player (uuid, prog_group, name, level, xp, skill_points, attribute_points,"
+                            + " attr_str, attr_vit, attr_agi, attr_dex, attr_int, attr_luk)"
+                            + " VALUES ('" + P1 + "', 'city', 'Old', 3, 40, 0, 6, 0, 0, 0, 0, 0, 0)",
+                    "INSERT INTO foila_player_skill (uuid, prog_group, skill_id) VALUES ('" + P1 + "', 'city', 'x')");
+            MigrationException needConfirm9 = Assertions.assertThrows(MigrationException.class,
+                    () -> e.q(conn -> e.m().rollback(conn, 8, false, false, "test")));
+            Assertions.assertTrue(needConfirm9.getMessage().contains("--confirm-data-loss"), needConfirm9.getMessage());
+            SchemaMigrator.RollbackOutcome r9 = e.q(conn -> e.m().rollback(conn, 8, true, false, "test"));
+            Assertions.assertEquals(9, r9.backup().schemaVersion());
+            Assertions.assertTrue(r9.backup().tables().stream().anyMatch(t -> t.table().equals("foila_player") && t.rows() == 2));
+            Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player"), "city 的進度被刪除，rpg 的留下");
+            Assertions.assertEquals(1, e.count("SELECT COUNT(*) FROM foila_player_skill"));
+            Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema()"
+                    + " AND column_name = 'prog_group'"));
 
             // v8 → v7：會刪除公會與技能列，需要確認；玩家與公會資料表會先備份
             e.exec("INSERT INTO foila_guild (name, name_key, tag, leader, currency) VALUES ('荒野', '荒野', 'WILD', '" + P1 + "', 'rpg')");

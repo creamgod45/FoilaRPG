@@ -27,6 +27,7 @@ class MigrationsTest {
         RELEASED.put(6, "9aedc57aadac5e57dcb5327f307df1eb5308c8b563fbb4de1d6177d98e6aada9");
         RELEASED.put(7, "9aff21dfe7e393bd4443a215abe1700ba90fdca683c1632c3c439ebe786da411");
         RELEASED.put(8, "54fed723df26396135118db530f7e742d947811bd9e0d61aec991cfd0880f1cb");
+        RELEASED.put(9, "e59ae55fec072186655c4509946725e74b149405b6e7c51f54b9c961f85790a8");
     }
 
     @Test
@@ -49,7 +50,7 @@ class MigrationsTest {
         }
         Assertions.assertEquals(all.size(), all.stream().map(Migration::name).distinct().count());
         Assertions.assertEquals(Migrations.latest(), Database.SCHEMA_VERSION);
-        Assertions.assertEquals(8, Migrations.latest());
+        Assertions.assertEquals(9, Migrations.latest());
     }
 
     @Test
@@ -64,6 +65,8 @@ class MigrationsTest {
         Assertions.assertEquals(List.of("foila_world_inventory", "foila_bag"), new V6WorldInventoriesAndBags().backupTables());
         Assertions.assertTrue(new V7CurrencyPerWorldGroup().downLosesData());
         Assertions.assertEquals(List.of("foila_economy_account", "foila_economy_ledger"), new V7CurrencyPerWorldGroup().backupTables());
+        Assertions.assertTrue(new V9ProgressionPerWorldGroup().downLosesData());
+        Assertions.assertEquals(List.of("foila_player", "foila_player_skill"), new V9ProgressionPerWorldGroup().backupTables());
         for (Migration m : Migrations.all()) {
             if (m.downLosesData()) {
                 Assertions.assertFalse(m.downWarning().isBlank(), m + " 需要警告說明");

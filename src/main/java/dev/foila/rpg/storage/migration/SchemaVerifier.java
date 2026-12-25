@@ -45,9 +45,11 @@ public final class SchemaVerifier {
             new Col("foila_player", "revision", "bigint", true),
             new Col("foila_player", "skill_loadout", "character varying", true),
             new Col("foila_player", "skill_resets", "integer", true),
+            new Col("foila_player", "prog_group", "character varying", true),
 
             new Col("foila_player_skill", "uuid", "uuid", true),
             new Col("foila_player_skill", "skill_id", "character varying", true),
+            new Col("foila_player_skill", "prog_group", "character varying", true),
 
             new Col("foila_economy_account", "uuid", "uuid", true),
             new Col("foila_economy_account", "balance_cents", "bigint", true),
@@ -117,8 +119,8 @@ public final class SchemaVerifier {
     /** 必須存在的唯一鍵（主鍵或唯一約束／唯一索引，欄位集合完全相同即可）。 */
     static final Map<String, List<Set<String>>> UNIQUE_KEYS = Map.of(
             "foila_schema_version", List.of(Set.of("version")),
-            "foila_player", List.of(Set.of("uuid")),
-            "foila_player_skill", List.of(Set.of("uuid", "skill_id")),
+            "foila_player", List.of(Set.of("uuid", "prog_group")),
+            "foila_player_skill", List.of(Set.of("uuid", "prog_group", "skill_id")),
             "foila_economy_account", List.of(Set.of("uuid", "currency")),
             "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id")),
             "foila_world_inventory", List.of(Set.of("uuid", "group_id")),

@@ -31,6 +31,9 @@ import java.util.Set;
  *       skills: false
  *       attributes: [str, vit, agi]
  *       zero-derived: [mp, matk, cooldown_reduction]
+ *   progression:          # 可省略：沒列的背包群組用它的模式名稱
+ *     rpg: [rpg]
+ *     city: [city]
  * </pre>
  */
 public final class WorldModeConfig {
@@ -90,7 +93,36 @@ public final class WorldModeConfig {
                         WorldModeRules.DEFAULTS.profile(m.get()), problems));
             }
         }
-        return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key")));
+        return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key")),
+                progression(c.getConfigurationSection("progression"), problems));
+    }
+
+    /**
+     * world-modes.progression：進度群組 → [背包群組, ...]。等級、經驗、屬性點、職業、技能在每個進度群組各存一份。
+     * 沒列的背包群組用它的模式名稱（rpg 或 city）當進度群組。
+     */
+    static Map<String, String> progression(ConfigurationSection s, List<String> problems) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (s == null) {
+            return out;
+        }
+        for (String prog : s.getKeys(false)) {
+            if (!dev.foila.rpg.world.WorldGroups.GROUP_ID.matcher(prog).matches()) {
+                problems.add("world-modes.progression 的進度群組名稱只能用小寫英數、底線、連字號（1 到 32 字）：" + prog);
+                continue;
+            }
+            for (String inv : s.getStringList(prog)) {
+                String g = inv.trim();
+                if (g.isEmpty()) {
+                    continue;
+                }
+                String before = out.putIfAbsent(g, prog);
+                if (before != null && !before.equals(prog)) {
+                    problems.add("world-modes.progression：背包群組 " + g + " 同時列在 " + before + " 與 " + prog);
+                }
+            }
+        }
+        return out;
     }
 
     /** world-modes.menu-key；沒有這個區段時用預設（開啟，城市 /cm，RPG 世界 player_main）。 */

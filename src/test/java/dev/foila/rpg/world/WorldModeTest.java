@@ -170,4 +170,102 @@ class WorldModeTest {
         Assertions.assertEquals("player: cm", cfg.getString("world-modes.menu-key.commands.city"));
         Assertions.assertEquals("console: zm open player_main %player%", cfg.getString("world-modes.menu-key.commands.rpg"));
     }
+
+    @Test
+    void progressionGroupsDefaultToModeAndCanBeConfigured() throws Exception {
+        WorldModeRules d = WorldModeConfig.load(resource("config.yml"), Set.of("rpg", "city"));
+        Assertions.assertEquals("rpg", d.progressionOfGroup("rpg"));
+        Assertions.assertEquals("city", d.progressionOfGroup("city"));
+
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.groups.rpg", "rpg");
+        cfg.set("world-modes.groups.city", "city");
+        cfg.set("world-modes.groups.city-pvp", "city");
+        cfg.set("world-modes.groups.arena", "rpg");
+        WorldModeRules byMode = WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp", "arena"));
+        Assertions.assertEquals("city", byMode.progressionOfGroup("city-pvp"), "沒寫 progression：跟著模式");
+        Assertions.assertEquals("rpg", byMode.progressionOfGroup("arena"));
+        Assertions.assertEquals("rpg", byMode.progressionOfGroup("unknown"), "沒列的群組用預設模式");
+
+        cfg.set("world-modes.progression.duel", List.of("arena"));
+        WorldModeRules custom = WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp", "arena"));
+        Assertions.assertEquals("duel", custom.progressionOfGroup("arena"));
+        Assertions.assertEquals("rpg", custom.progressionOfGroup("rpg"));
+
+        cfg.set("world-modes.progression.other", List.of("arena"));
+        cfg.set("world-modes.progression.Bad Name", List.of("city"));
+        IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp", "arena")));
+        Assertions.assertTrue(ex.getMessage().contains("同時列在"), ex.getMessage());
+    }
+
+    @Test
+    void v15MigrationAddsProgressionByModeAndFreeAdvance() {
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("world-modes.default", "rpg");
+        cfg.set("world-modes.groups.rpg", "rpg");
+        cfg.set("world-modes.groups.city", "city");
+        cfg.set("world-modes.groups.city-pvp", "city");
+        new dev.foila.rpg.config.migration.ConfigV15ProgressionAndAdvance().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(List.of("rpg"), cfg.getStringList("world-modes.progression.rpg"));
+        Assertions.assertEquals(List.of("city", "city-pvp"), cfg.getStringList("world-modes.progression.city"));
+        Assertions.assertEquals(0, cfg.getInt("class-advance.cost"));
+        Assertions.assertEquals("rpg", cfg.getString("class-advance.currency"));
+        WorldModeRules r = WorldModeConfig.load(cfg, Set.of("rpg", "city", "city-pvp"));
+        Assertions.assertEquals("city", r.progressionOfGroup("city-pvp"));
+
+        cfg.set("class-advance.cost", 300);
+        new dev.foila.rpg.config.migration.ConfigV15ProgressionAndAdvance().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(300, cfg.getInt("class-advance.cost"), "已有的區段不動");
+    }
+
+    @Test
+    void classAdvanceCostsLoadAndValidate() throws Exception {
+        Set<String> classes = Set.of("warrior", "sniper", "ranger");
+        Assertions.assertTrue(dev.foila.rpg.config.ClassAdvanceSettings.load(resource("config.yml"), Set.of("rpg", "city"),
+                classes, m -> true, new java.util.ArrayList<>()).costOf("sniper").free(), "預設免費");
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("class-advance.cost", 250.5);
+        cfg.set("class-advance.items", List.of("DIAMOND:5", "BOOK"));
+        cfg.set("class-advance.per-class.sniper.cost", 1000);
+        cfg.set("class-advance.per-class.sniper.items", List.of());
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        var s = dev.foila.rpg.config.ClassAdvanceSettings.load(cfg, Set.of("rpg"), classes, m -> true, problems);
+        Assertions.assertEquals(List.of(), problems);
+        Assertions.assertEquals(25050, s.costOf("warrior").cents());
+        Assertions.assertEquals(List.of(new dev.foila.rpg.config.ClassAdvanceSettings.ItemCost("DIAMOND", 5),
+                new dev.foila.rpg.config.ClassAdvanceSettings.ItemCost("BOOK", 1)), s.costOf("warrior").items());
+        Assertions.assertEquals(100000, s.costOf("sniper").cents());
+        Assertions.assertTrue(s.costOf("sniper").items().isEmpty());
+
+        cfg.set("class-advance.currency", "gems");
+        cfg.set("class-advance.items", List.of("NOPE:2", "DIAMOND:x"));
+        cfg.set("class-advance.per-class.ghost.cost", 1);
+        problems.clear();
+        dev.foila.rpg.config.ClassAdvanceSettings.load(cfg, Set.of("rpg"), classes, m -> !m.equals("NOPE"), problems);
+        String all = String.join("；", problems);
+        Assertions.assertTrue(all.contains("gems"), all);
+        Assertions.assertTrue(all.contains("NOPE"), all);
+        Assertions.assertTrue(all.contains("DIAMOND:x"), all);
+        Assertions.assertTrue(all.contains("ghost"), all);
+    }
+
+    @Test
+    void attributePointsAndAdvanceCheckDoNotOverspend() {
+        PlayerProfile p = new PlayerProfile(new PlayerProfile.Snapshot(UUID.randomUUID(), "a", "ranger", 30, 0L, 0, 4,
+                Map.of(), Set.of()));
+        Assertions.assertEquals(4, p.spendAttributePoints(PrimaryAttribute.DEX, 5));
+        Assertions.assertEquals(0, p.attributePoints());
+        Assertions.assertEquals(0, p.spendAttributePoints(PrimaryAttribute.DEX, 1));
+        Assertions.assertEquals(4, p.snapshot().allocated().get(PrimaryAttribute.DEX));
+        RpgClass sniper = new RpgClass("sniper", "狙擊手", "", false, "ranger", 60, Map.of(), Map.of(),
+                dev.foila.rpg.core.ResourceKind.ENERGY, 30);
+        RpgClass guardian = new RpgClass("guardian", "守護者", "", false, "warrior", 60, Map.of(), Map.of(),
+                dev.foila.rpg.core.ResourceKind.RAGE, 30);
+        long rev = p.revision();
+        Assertions.assertEquals(PlayerProfile.AdvanceResult.OK, p.checkAdvance(sniper));
+        Assertions.assertEquals(PlayerProfile.AdvanceResult.WRONG_SOURCE_CLASS, p.checkAdvance(guardian));
+        Assertions.assertEquals(rev, p.revision(), "檢查不改資料");
+        Assertions.assertEquals("ranger", p.classId());
+    }
 }

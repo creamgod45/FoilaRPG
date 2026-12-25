@@ -24,6 +24,8 @@ public final class WorldModeRules {
     private final Map<String, WorldMode> groupModes;
     private final Map<WorldMode, ModeProfile> profiles;
     private final MenuKey menuKey;
+    /** 背包群組 → 進度群組（設定檔 progression 寫的；沒寫的背包群組用它的模式名稱）。 */
+    private final Map<String, String> progression;
 
     public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles) {
         this(defaultMode, groupModes, profiles, MenuKey.DEFAULTS);
@@ -31,6 +33,16 @@ public final class WorldModeRules {
 
     public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles,
                           MenuKey menuKey) {
+        this(defaultMode, groupModes, profiles, menuKey, Map.of());
+    }
+
+    /**
+     * @param progression 背包群組 → 進度群組（等級、經驗、屬性點、職業、技能各存一份的單位）；
+     *                    沒列的背包群組用它的模式名稱（rpg 或 city），所以預設是 RPG 世界一份、末日城市一份
+     */
+    public WorldModeRules(WorldMode defaultMode, Map<String, WorldMode> groupModes, Map<WorldMode, ModeProfile> profiles,
+                          MenuKey menuKey, Map<String, String> progression) {
+        this.progression = Collections.unmodifiableMap(new LinkedHashMap<>(progression == null ? Map.of() : progression));
         this.menuKey = menuKey == null ? MenuKey.DEFAULTS : menuKey;
         this.defaultMode = defaultMode == null ? WorldMode.RPG : defaultMode;
         this.groupModes = Collections.unmodifiableMap(new LinkedHashMap<>(groupModes));
@@ -57,6 +69,17 @@ public final class WorldModeRules {
 
     public WorldMode modeOfGroup(String inventoryGroup) {
         return inventoryGroup == null ? defaultMode : groupModes.getOrDefault(inventoryGroup, defaultMode);
+    }
+
+    /** 設定檔寫的背包群組 → 進度群組。 */
+    public Map<String, String> progression() {
+        return progression;
+    }
+
+    /** 背包群組的進度群組：設定檔有寫就用它，沒寫就用這個背包群組的模式名稱（rpg 或 city）。 */
+    public String progressionOfGroup(String inventoryGroup) {
+        String p = inventoryGroup == null ? null : progression.get(inventoryGroup);
+        return p != null ? p : modeOfGroup(inventoryGroup).id();
     }
 
     public ModeProfile profile(WorldMode mode) {

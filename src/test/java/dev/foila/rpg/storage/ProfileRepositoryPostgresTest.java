@@ -88,6 +88,38 @@ class ProfileRepositoryPostgresTest {
     }
 
     @Test
+    void eachProgressionGroupIsStoredSeparately() throws Exception {
+        UUID player = UUID.randomUUID();
+        try {
+            Assertions.assertTrue(repo.loadAll(player, "Two").get(10, TimeUnit.SECONDS).isEmpty());
+            Assertions.assertTrue(repo.save("rpg", new PlayerProfile.Snapshot(player, "Two", "warrior", 12, 900, 2, 4,
+                    Map.of(PrimaryAttribute.STR, 9), Set.of("iron_skin"), 3)).get(10, TimeUnit.SECONDS));
+            Assertions.assertTrue(repo.save("city", new PlayerProfile.Snapshot(player, "Two", null, 2, 70, 0, 3,
+                    Map.of(PrimaryAttribute.VIT, 1), Set.of(), 1)).get(10, TimeUnit.SECONDS));
+            // 城市的版本號比 RPG 小也照樣寫入：revision 是每個群組各自比較
+            Assertions.assertTrue(repo.save("city", new PlayerProfile.Snapshot(player, "Two", null, 3, 140, 0, 5,
+                    Map.of(PrimaryAttribute.VIT, 2), Set.of(), 2)).get(10, TimeUnit.SECONDS));
+
+            Map<String, PlayerProfile.Snapshot> all = repo.loadAll(player, "Two").get(10, TimeUnit.SECONDS);
+            Assertions.assertEquals(Set.of("rpg", "city"), all.keySet());
+            Assertions.assertEquals(12, all.get("rpg").level());
+            Assertions.assertEquals(Set.of("iron_skin"), all.get("rpg").unlocked());
+            Assertions.assertEquals(9, all.get("rpg").allocated().get(PrimaryAttribute.STR));
+            Assertions.assertEquals(3, all.get("city").level());
+            Assertions.assertEquals(2, all.get("city").allocated().get(PrimaryAttribute.VIT));
+            Assertions.assertEquals(Set.of(), all.get("city").unlocked());
+            Assertions.assertEquals(12, repo.load(player, "Two").get(10, TimeUnit.SECONDS).level(), "load() 讀 rpg");
+        } finally {
+            db.run(conn -> {
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM foila_player WHERE uuid = ?")) {
+                    ps.setObject(1, player);
+                    return ps.executeUpdate();
+                }
+            }).get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void migrationIsIdempotent() throws Exception {
         // 第二次 open 不應重跑已完成的步驟或失敗
         Database again = new Database(new Settings.DbSettings(System.getenv("FOILA_TEST_DB_URL"),

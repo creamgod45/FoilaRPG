@@ -82,3 +82,46 @@ world-modes:
 
 `player:` 以玩家身分執行（玩家要有該指令的權限），`console:` 由主控台在全域執行緒執行；`%player%` 換成玩家名稱。
 某個模式寫 `""` 就不處理（照原版交換主副手），`enabled: false` 全部不處理。伺服器上如果別的插件也綁了 Shift+F 開選單，要關掉那邊，不然會開兩次。
+
+## 等級與屬性依進度群組分開（config v15、資料庫 v9）
+
+等級、經驗、技能點、屬性點與分配、職業、已學技能、技能列、技能重置次數，在每個「進度群組」各存一份，做法跟背包分開一樣：
+在末日城市練的等級不影響 RPG 世界，反過來也一樣。換到另一個進度群組的世界時，FoilaRPG 換上那一份並重算屬性
+（聊天會顯示「換成這裡的等級與屬性：等級 N…」）；另一份留在記憶體，離線或定時存檔時兩份都寫入。
+
+```yaml
+world-modes:
+  progression:        # 進度群組: [背包群組, ...]；沒列的背包群組用它的模式名稱（rpg 或 city）
+    rpg: [rpg]
+    city: [city]
+```
+
+- 預設：RPG 模式的背包群組共用一份（rpg），城市模式的共用一份（city，city 與 city_* 世界都算）。
+- 資料庫 v9（`/foiladb migrate`）：`foila_player` 與 `foila_player_skill` 多了 `prog_group`，主鍵變成 `(uuid, prog_group)`。
+  v9 以前的資料全部歸 `rpg`；城市從 1 級、0 屬性點開始。回退到 v8 會刪除 `rpg` 以外的進度（需要 `--confirm-data-loss`，回退前會自動備份）。
+- 沒變動過的新進度群組不寫入資料庫（第一次得到經驗或分配點數後才有那一列）。
+- `/foila status` 會顯示目前用的是哪個進度群組；`/foilagroups` 啟動 log 也列出每個背包群組的進度群組。
+
+## 角色選單（GUI）
+
+| 指令 | 選單 | 哪裡能開 |
+|---|---|---|
+| `/foila attr` | 屬性：每個屬性一欄，下面 +1、+5，按了先確認（不能退回）。城市只列力量、體力、敏捷 | RPG 世界與城市（用各自的點數） |
+| `/foila class` | 職業：沒選過時列出初始職業（選了不能換）；選過時顯示目前職業、進階轉職、技能樹、屬性 | 只有 RPG 世界 |
+| `/foila advance` | 進階轉職：列出可轉的職業，等級、費用、物品條件打勾，按了先確認 | 只有 RPG 世界 |
+
+帶參數的舊寫法照常可用（`/foila attr str`、`/foila class warrior`、`/foila advance sniper`），轉職一樣會收費用。
+zMenu 按鈕可以用玩家身分執行這三個指令（例如 player_main 加「屬性」「職業」「轉職」，城市選單 /cm 加「屬性」）。
+
+進階轉職的費用（config 的 `class-advance`，預設免費）：
+
+```yaml
+class-advance:
+  cost: 0            # 從 currency 的錢包扣，0 = 免費
+  currency: rpg
+  items: []          # 轉職時收走的物品：材質:數量，只收沒有自訂名稱或資料的一般物品
+  per-class:
+    sniper: {cost: 500, items: ["ARROW:64"]}
+```
+
+轉職的順序：檢查等級與來源職業 → 檢查物品 → 扣錢 → 轉職 → 收物品；任何一步不合就不收任何東西。

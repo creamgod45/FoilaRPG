@@ -172,6 +172,23 @@ public final class PlayerProfile {
         return true;
     }
 
+    /** 一次把最多 {@code count} 點屬性點分配到同一個屬性；回傳實際分配的點數（屬性點不夠時分配剩下的）。 */
+    public synchronized int spendAttributePoints(PrimaryAttribute attr, int count) {
+        int n = Math.min(Math.max(0, count), attributePoints);
+        if (n == 0) {
+            return 0;
+        }
+        attributePoints -= n;
+        allocated.merge(attr, n, Integer::sum);
+        revision++;
+        return n;
+    }
+
+    /** 屬性點剩幾點。 */
+    public synchronized int attributePoints() {
+        return attributePoints;
+    }
+
     public synchronized SkillTree.UnlockResult unlock(SkillTree tree, String skillId) {
         return unlock(tree, skillId, classId == null ? Set.of() : Set.of(classId));
     }
@@ -193,6 +210,17 @@ public final class PlayerProfile {
 
     /** 30 級進階：目前職業必須是 target 的來源職業，等級達到 target 的 advance-level。技能與點數保留。 */
     public synchronized AdvanceResult advance(RpgClass target) {
+        AdvanceResult r = checkAdvance(target);
+        if (r != AdvanceResult.OK) {
+            return r;
+        }
+        classId = target.id();
+        revision++;
+        return AdvanceResult.OK;
+    }
+
+    /** 檢查能不能轉成 target（不改變任何資料）。 */
+    public synchronized AdvanceResult checkAdvance(RpgClass target) {
         if (target == null || target.parentClass() == null) {
             return AdvanceResult.NOT_ADVANCED_CLASS;
         }
@@ -202,8 +230,6 @@ public final class PlayerProfile {
         if (level < target.advanceLevel()) {
             return AdvanceResult.LEVEL_TOO_LOW;
         }
-        classId = target.id();
-        revision++;
         return AdvanceResult.OK;
     }
 

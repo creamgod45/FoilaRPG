@@ -1,0 +1,363 @@
+package dev.foila.rpg.menu;
+
+import dev.foila.editor.Click;
+import dev.foila.editor.Editors;
+import dev.foila.editor.Icons;
+import dev.foila.editor.Menu;
+import dev.foila.editor.Theme;
+import dev.foila.rpg.config.ClassAdvanceSettings;
+import dev.foila.rpg.core.ModeProfile;
+import dev.foila.rpg.core.PlayerProfile;
+import dev.foila.rpg.core.PrimaryAttribute;
+import dev.foila.rpg.core.RpgClass;
+import dev.foila.rpg.core.StatCalculator;
+import dev.foila.rpg.service.ProfileService;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+/**
+ * 角色選單（共用編輯器函式庫）：
+ * <ul>
+ *   <li>屬性（/foila attr）：每個屬性一欄，下面 +1、+5 按鈕，按了先確認。末日城市只列生效的屬性（力量、體力、敏捷）。</li>
+ *   <li>職業（/foila class）：還沒選職業時列出初始職業；選過時顯示目前職業、進階轉職與技能樹入口。只在 RPG 世界。</li>
+ *   <li>進階轉職（/foila advance）：列出目前職業可以轉的進階職業、條件與費用，按了先確認。</li>
+ * </ul>
+ * 每次開啟都重新讀玩家目前進度群組的資料，所以在城市看到的是城市那份。
+ */
+public final class CharacterMenu {
+
+    /** 屬性欄位（RPG 世界 6 欄，城市只列生效的）。 */
+    private static final int[] SIX = {10, 11, 12, 14, 15, 16};
+    private static final int[] THREE = {11, 13, 15};
+
+    private final Editors editors;
+    private final ProfileService profiles;
+    private final ClassAdvanceService advance;
+    private final java.util.function.Function<Player, String> placeName;
+    private volatile Consumer<Player> skillTree = p -> { };
+
+    /**
+     * @param placeName 玩家所在的地方（例如「RPG 世界」「末日城市」），顯示在標題提示資料是哪一份
+     */
+    public CharacterMenu(Editors editors, ProfileService profiles, ClassAdvanceService advance,
+                         java.util.function.Function<Player, String> placeName) {
+        this.editors = editors;
+        this.profiles = profiles;
+        this.advance = advance;
+        this.placeName = placeName == null ? p -> "" : placeName;
+    }
+
+    /** 技能樹的開法（職業選單裡的按鈕用）。 */
+    public void setSkillTree(Consumer<Player> open) {
+        this.skillTree = open == null ? p -> { } : open;
+    }
+
+    private Optional<PlayerProfile> profile(Player p) {
+        Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
+        if (opt.isEmpty()) {
+            Theme.error(p, "資料載入中，請稍後再試");
+        }
+        return opt;
+    }
+
+    // ------------------------------------------------------------------ 屬性
+
+    public void openAttributes(Player p) {
+        if (profile(p).isPresent()) {
+            editors.open(p, attributes(p));
+        }
+    }
+
+    private Menu attributes(Player p) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).orElseThrow().snapshot();
+        ModeProfile mode = profiles.modeProfile(p.getUniqueId());
+        List<PrimaryAttribute> shown = new ArrayList<>();
+        for (PrimaryAttribute a : PrimaryAttribute.values()) {
+            if (mode.active(a)) {
+                shown.add(a);
+            }
+        }
+        int[] cols = shown.size() <= 3 ? THREE : SIX;
+        Menu.Builder b = Menu.builder("屬性（剩 " + s.attributePoints() + " 點）", 5);
+        b.button(4, () -> summary(p), c -> { });
+        for (int i = 0; i < shown.size() && i < cols.length; i++) {
+            PrimaryAttribute a = shown.get(i);
+            int col = cols[i];
+            b.button(col, () -> attrIcon(p, a), c -> { });
+            b.button(col + 9, () -> plusIcon(p, a, 1), c -> plus(c, a, 1));
+            b.button(col + 18, () -> plusIcon(p, a, 5), c -> plus(c, a, 5));
+        }
+        return b.build();
+    }
+
+    private ItemStack summary(Player p) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).map(PlayerProfile::snapshot).orElse(null);
+        if (s == null) {
+            return Icons.of(Material.BOOK, "資料載入中");
+        }
+        String cls = s.classId() == null ? "未選擇" : profiles.classes().find(s.classId()).map(RpgClass::name)
+                .orElse(s.classId());
+        List<String> lore = new ArrayList<>();
+        String place = placeName.apply(p);
+        if (!place.isEmpty()) {
+            lore.add("這是你在" + place + "的進度（各世界群組分開計算）");
+        }
+        lore.add("等級 " + s.level() + "　經驗 " + s.xp());
+        if (profiles.modeProfile(p.getUniqueId()).classes()) {
+            lore.add("職業 " + cls + "　技能點 " + s.skillPoints());
+        }
+        lore.add("屬性點 " + s.attributePoints() + "（每升一級獲得）");
+        return Icons.of(Material.PLAYER_HEAD, p.getName(), Theme.NAME, lore);
+    }
+
+    private ItemStack attrIcon(Player p, PrimaryAttribute a) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).map(PlayerProfile::snapshot).orElse(null);
+        StatCalculator.Result r = profiles.derived(p.getUniqueId()).orElse(null);
+        int allocated = s == null ? 0 : s.allocated().getOrDefault(a, 0);
+        List<String> lore = new ArrayList<>();
+        if (r != null) {
+            lore.add(String.format(Locale.ROOT, "目前 %.1f（含職業與裝備）", r.primary(a)));
+        }
+        lore.add("已分配 " + allocated + " 點");
+        lore.add(effect(a));
+        return Icons.of(material(a), a.displayName() + "（" + a.name() + "）", Theme.NAME, lore);
+    }
+
+    private ItemStack plusIcon(Player p, PrimaryAttribute a, int n) {
+        int left = profiles.get(p.getUniqueId()).map(PlayerProfile::attributePoints).orElse(0);
+        boolean ok = left > 0;
+        int real = Math.min(n, left);
+        return Icons.of(ok ? (n == 1 ? Material.LIME_DYE : Material.EMERALD) : Material.GRAY_DYE,
+                a.displayName() + " +" + n, ok ? NamedTextColor.GREEN : Theme.TEXT,
+                ok ? List.of(real < n ? "只剩 " + left + " 點，會加 " + real + " 點" : "點一下確認後加上", "分配後不能退回")
+                        : List.of("沒有可用的屬性點"));
+    }
+
+    private void plus(Click c, PrimaryAttribute a, int n) {
+        Player p = c.player();
+        PlayerProfile profile = profiles.get(p.getUniqueId()).orElse(null);
+        if (profile == null) {
+            return;
+        }
+        if (!profiles.modeProfile(p.getUniqueId()).active(a)) {
+            Theme.error(p, a.displayName() + "在這裡不生效，請到 RPG 世界再分配（點數會保留）");
+            return;
+        }
+        int real = Math.min(n, profile.attributePoints());
+        if (real <= 0) {
+            Theme.error(p, "沒有可用的屬性點");
+            return;
+        }
+        editors.confirm(p, a.displayName() + " +" + real + "？（不能退回）", () -> {
+            int done = profiles.spendAttributes(p, a, real);
+            if (done > 0) {
+                Theme.ok(p, a.displayName() + " +" + done);
+            } else {
+                Theme.error(p, "沒有可用的屬性點");
+            }
+            editors.open(p, attributes(p));
+        }, () -> editors.open(p, attributes(p)));
+    }
+
+    private static Material material(PrimaryAttribute a) {
+        return switch (a) {
+            case STR -> Material.IRON_SWORD;
+            case VIT -> Material.GOLDEN_APPLE;
+            case AGI -> Material.FEATHER;
+            case DEX -> Material.BOW;
+            case INT -> Material.BLAZE_ROD;
+            case LUK -> Material.RABBIT_FOOT;
+        };
+    }
+
+    private static String effect(PrimaryAttribute a) {
+        return switch (a) {
+            case STR -> "近戰攻擊、負重";
+            case VIT -> "生命、防禦";
+            case AGI -> "移動、攻速、迴避";
+            case DEX -> "遠程攻擊、命中";
+            case INT -> "魔力、魔攻";
+            case LUK -> "暴擊、掉落";
+        };
+    }
+
+    // ------------------------------------------------------------------ 職業
+
+    /** 呼叫端先確認這個世界可以選職業。 */
+    public void openClasses(Player p) {
+        if (profile(p).isPresent()) {
+            editors.open(p, classes(p));
+        }
+    }
+
+    private Menu classes(Player p) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).orElseThrow().snapshot();
+        if (s.classId() == null) {
+            List<RpgClass> starters = profiles.classes().all().stream().filter(RpgClass::defaultClass).toList();
+            Menu.Builder b = Menu.builder("選擇職業（選了不能換）", 3);
+            int[] slots = starters.size() <= 4 ? new int[]{10, 12, 14, 16} : new int[]{10, 11, 12, 13, 14, 15, 16};
+            for (int i = 0; i < starters.size() && i < slots.length; i++) {
+                RpgClass cls = starters.get(i);
+                b.button(slots[i], () -> classIcon(cls, "點一下選擇"), c -> choose(c, cls));
+            }
+            return b.build();
+        }
+        RpgClass cur = profiles.classes().find(s.classId()).orElse(null);
+        Menu.Builder b = Menu.builder("職業：" + (cur == null ? s.classId() : cur.name()), 3);
+        if (cur != null) {
+            b.button(11, () -> classIcon(cur, "目前職業（" + s.level() + " 級）"), c -> { });
+        }
+        List<RpgClass> next = profiles.classes().advancementsOf(s.classId());
+        b.button(13, () -> Icons.of(next.isEmpty() ? Material.GRAY_DYE : Material.NETHER_STAR, "進階轉職", Theme.NAME,
+                next.isEmpty() ? List.of("目前職業沒有可轉的進階職業")
+                        : List.of("可轉：" + String.join("、", next.stream().map(RpgClass::name).toList()),
+                        next.get(0).advanceLevel() + " 級起，點一下查看")),
+                c -> {
+                    if (!next.isEmpty()) {
+                        editors.open(c.player(), advanceMenu(c.player()));
+                    }
+                });
+        b.button(15, () -> Icons.of(Material.ENCHANTED_BOOK, "技能樹", Theme.NAME, List.of("學技能、設定技能列")),
+                c -> skillTree.accept(c.player()));
+        b.button(4, () -> summary(p), c -> { });
+        b.button(22, () -> Icons.of(Material.EXPERIENCE_BOTTLE, "屬性", Theme.NAME, List.of("分配屬性點")),
+                c -> editors.open(c.player(), attributes(c.player())));
+        return b.build();
+    }
+
+    private ItemStack classIcon(RpgClass cls, String action) {
+        List<String> lore = new ArrayList<>();
+        if (!cls.description().isEmpty()) {
+            lore.add(cls.description());
+        }
+        lore.add("資源：" + cls.resource().displayName());
+        StringBuilder base = new StringBuilder("起始屬性：");
+        for (Map.Entry<PrimaryAttribute, Double> e : cls.base().entrySet()) {
+            base.append(e.getKey().displayName()).append(' ').append(String.format(Locale.ROOT, "%.0f", e.getValue())).append(' ');
+        }
+        if (!cls.base().isEmpty()) {
+            lore.add(base.toString().trim());
+        }
+        lore.add(action);
+        return Icons.of(classMaterial(cls), cls.name(), Theme.NAME, lore);
+    }
+
+    private static Material classMaterial(RpgClass cls) {
+        return switch (cls.resource()) {
+            case RAGE -> Material.IRON_AXE;
+            case ENERGY -> Material.BOW;
+            case MANA -> Material.BLAZE_ROD;
+        };
+    }
+
+    private void choose(Click c, RpgClass cls) {
+        Player p = c.player();
+        if (!profiles.modeProfile(p.getUniqueId()).classes()) {
+            Theme.error(p, "這個世界不能選職業，請回到 RPG 世界");
+            return;
+        }
+        editors.confirm(p, "選擇「" + cls.name() + "」？選了不能換", () -> {
+            if (profiles.chooseClass(p, cls.id())) {
+                Theme.ok(p, "已選擇職業：" + cls.name() + "。技能樹：/foila menu");
+                editors.open(p, classes(p));
+            } else {
+                Theme.error(p, "無法選擇：可能已經選過職業");
+            }
+        }, () -> editors.open(p, classes(p)));
+    }
+
+    // ------------------------------------------------------------------ 進階轉職
+
+    /** 呼叫端先確認這個世界可以轉職。 */
+    public void openAdvance(Player p) {
+        Optional<PlayerProfile> opt = profile(p);
+        if (opt.isEmpty()) {
+            return;
+        }
+        if (opt.get().classId() == null) {
+            Theme.error(p, "請先選擇職業");
+            editors.open(p, classes(p));
+            return;
+        }
+        if (profiles.classes().advancementsOf(opt.get().classId()).isEmpty()) {
+            Theme.error(p, "目前職業沒有可轉的進階職業");
+            return;
+        }
+        editors.open(p, advanceMenu(p));
+    }
+
+    private Menu advanceMenu(Player p) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).orElseThrow().snapshot();
+        List<RpgClass> options = profiles.classes().advancementsOf(s.classId());
+        Menu.Builder b = Menu.builder("進階轉職（二選一，選了不能換）", 3).parent(classes(p));
+        int[] slots = options.size() <= 2 ? new int[]{11, 15} : new int[]{10, 12, 14, 16, 11, 13, 15};
+        for (int i = 0; i < options.size() && i < slots.length; i++) {
+            RpgClass cls = options.get(i);
+            b.button(slots[i], () -> advanceIcon(p, cls), c -> confirmAdvance(c, cls));
+        }
+        return b.build();
+    }
+
+    private ItemStack advanceIcon(Player p, RpgClass cls) {
+        PlayerProfile.Snapshot s = profiles.get(p.getUniqueId()).map(PlayerProfile::snapshot).orElse(null);
+        int level = s == null ? 0 : s.level();
+        ClassAdvanceSettings.Cost cost = advance.costOf(cls.id());
+        List<String> lore = new ArrayList<>();
+        if (!cls.description().isEmpty()) {
+            lore.add(cls.description());
+        }
+        boolean levelOk = level >= cls.advanceLevel();
+        lore.add((levelOk ? "✔ " : "✘ ") + "等級 " + cls.advanceLevel() + "（目前 " + level + "）");
+        if (cost.cents() > 0) {
+            lore.add((advance.hasMoney(p, cost) ? "✔ " : "✘ ") + "費用 " + advance.describe(
+                    new ClassAdvanceSettings.Cost(cost.cents(), cost.currency(), List.of())));
+        }
+        boolean itemsOk = true;
+        for (ClassAdvanceSettings.ItemCost it : cost.items()) {
+            boolean has = ClassAdvanceService.hasItem(p, it);
+            itemsOk &= has;
+            lore.add((has ? "✔ " : "✘ ") + it.material() + " ×" + it.amount() + "（轉職時收走）");
+        }
+        if (cost.free()) {
+            lore.add("✔ 免費");
+        }
+        boolean ready = levelOk && itemsOk && advance.hasMoney(p, cost);
+        lore.add(ready ? "點一下轉職" : "條件還不夠");
+        return Icons.of(ready ? Material.NETHER_STAR : Material.GRAY_DYE, cls.name(),
+                ready ? NamedTextColor.GREEN : Theme.NAME, lore);
+    }
+
+    private void confirmAdvance(Click c, RpgClass cls) {
+        Player p = c.player();
+        if (!profiles.modeProfile(p.getUniqueId()).classes()) {
+            Theme.error(p, "這個世界不能轉職，請回到 RPG 世界");
+            return;
+        }
+        PlayerProfile.AdvanceResult check = profiles.checkAdvance(p.getUniqueId(), cls.id());
+        if (check != PlayerProfile.AdvanceResult.OK) {
+            Theme.error(p, ClassAdvanceService.reason(check, cls));
+            return;
+        }
+        ClassAdvanceSettings.Cost cost = advance.costOf(cls.id());
+        editors.confirm(p, "轉職為「" + cls.name() + "」？" + (cost.free() ? "" : "花費 " + advance.describe(cost)),
+                () -> {
+                    ClassAdvanceService.Outcome o = advance.advance(p, cls.id());
+                    if (o.ok()) {
+                        Theme.ok(p, o.message());
+                        editors.open(p, classes(p));
+                    } else {
+                        Theme.error(p, o.message());
+                        editors.open(p, advanceMenu(p));
+                    }
+                }, () -> editors.open(p, advanceMenu(p)));
+    }
+}

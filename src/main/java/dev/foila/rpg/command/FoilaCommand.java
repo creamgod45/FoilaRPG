@@ -59,6 +59,15 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
         return false;
     }
 
+    private dev.foila.rpg.menu.CharacterMenu characterMenu;
+    private dev.foila.rpg.menu.ClassAdvanceService advanceService;
+
+    /** 屬性、職業、進階轉職的 GUI 與轉職服務（轉職費用）。 */
+    public void setCharacterMenu(dev.foila.rpg.menu.CharacterMenu menu, dev.foila.rpg.menu.ClassAdvanceService advance) {
+        this.characterMenu = menu;
+        this.advanceService = advance;
+    }
+
     /** 技能樹 GUI（共用編輯器函式庫）。 */
     public void setMenu(dev.foila.rpg.skill.SkillTreeMenu menu) {
         this.menu = menu;
@@ -88,10 +97,20 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             case "status" -> requirePlayer(sender, this::status);
             case "class" -> requirePlayer(sender, p -> {
                 if (classAndSkillAllowed(p, false)) {
-                    chooseClass(p, args);
+                    if (args.length < 2 && characterMenu != null) {
+                        characterMenu.openClasses(p);
+                    } else {
+                        chooseClass(p, args);
+                    }
                 }
             });
-            case "attr" -> requirePlayer(sender, p -> spendAttribute(p, args));
+            case "attr" -> requirePlayer(sender, p -> {
+                if (args.length < 2 && characterMenu != null) {
+                    characterMenu.openAttributes(p);
+                } else {
+                    spendAttribute(p, args);
+                }
+            });
             case "skills" -> requirePlayer(sender, p -> {
                 if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {
                     if (classAndSkillAllowed(p, true)) {
@@ -108,7 +127,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
             });
             case "advance" -> requirePlayer(sender, p -> {
                 if (classAndSkillAllowed(p, false)) {
-                    advance(p, args);
+                    if (args.length < 2 && characterMenu != null) {
+                        characterMenu.openAdvance(p);
+                    } else {
+                        advance(p, args);
+                    }
                 }
             });
             case "menu" -> requirePlayer(sender, p -> {
@@ -166,6 +189,8 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                     + (mp.classes() && mp.skills() ? "：職業與技能生效" : "：職業與技能不生效，只有標 ✔ 的屬性生效"),
                     NamedTextColor.GOLD));
         }
+        profiles.activeGroup(p.getUniqueId()).ifPresent(g -> p.sendMessage(Component.text(
+                "等級與屬性：進度群組 " + g + "（每個進度群組各自計算，換世界群組時換成那邊的進度）", NamedTextColor.GRAY)));
         p.sendMessage(Component.text("職業：" + className + "　等級：" + s.level() + "/" + levelCap
                 + "　經驗：" + s.xp() + "　技能點：" + s.skillPoints() + "　屬性點：" + s.attributePoints(),
                 NamedTextColor.AQUA));
@@ -331,13 +356,19 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             for (RpgClass c : options) {
-                p.sendMessage(Component.text(c.id() + "　" + c.name() + "（" + c.advanceLevel() + " 級）　"
+                String cost = advanceService == null ? "" : "　費用：" + advanceService.describe(advanceService.costOf(c.id()));
+                p.sendMessage(Component.text(c.id() + "　" + c.name() + "（" + c.advanceLevel() + " 級）" + cost + "　"
                         + c.description(), NamedTextColor.AQUA));
             }
             p.sendMessage(Component.text("用法：/foila advance <職業>（二選一，選了不能換）", NamedTextColor.YELLOW));
             return;
         }
         String target = args[1].toLowerCase(Locale.ROOT);
+        if (advanceService != null) {
+            dev.foila.rpg.menu.ClassAdvanceService.Outcome o = advanceService.advance(p, target);
+            p.sendMessage(Component.text(o.message(), o.ok() ? NamedTextColor.GREEN : NamedTextColor.RED));
+            return;
+        }
         String msg = switch (profiles.advance(p, target)) {
             case OK -> "已轉職為 " + profiles.classes().find(target).map(RpgClass::name).orElse(target)
                     + "，可以學新的技能了：/foila skills";

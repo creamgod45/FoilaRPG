@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 14）
+# FoilaRPG 設定（config-version 15）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 14
+config-version: 15
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -194,6 +194,12 @@ world-modes:
   groups:
     rpg: rpg
     city: city
+  # 進度群組：等級、經驗、屬性點、職業、技能在每個進度群組各存一份，做法跟背包分開一樣。
+  # 寫法：進度群組: [背包群組, ...]。沒列的背包群組用它的模式名稱（rpg 或 city）。
+  # 預設 RPG 世界一份、末日城市一份：在城市練的等級不影響 RPG 世界，反過來也一樣（v9 以前的資料都歸 rpg）。
+  progression:
+    rpg: [rpg]
+    city: [city]
   modes:
     rpg:
       classes: true
@@ -342,6 +348,15 @@ classes:
     description: 祭司 30 級進階：詛咒與削弱。
     parent: priest
     advance-level: 30
+
+# 進階轉職（/foila advance 或職業選單）：除了上面的 parent 與 advance-level，還可以收費用與物品。
+# cost 從 currency 的錢包扣（0 = 免費）；items 是轉職時收走的物品，寫成 材質:數量（例如 DIAMOND:5），
+# 只收沒有自訂名稱或資料的一般物品。per-class 可以替個別進階職業覆寫，例如 sniper: {cost: 500, items: ["ARROW:64"]}。
+class-advance:
+  cost: 0
+  currency: rpg
+  items: []
+  per-class: {}
 
 # 主動技能：按 F 切換技能模式（蹲下按 F 仍是原版交換主副手），快捷欄 1 到 4 施放技能列的技能（/foila bind 設定）。
 # allowed-groups：哪些背包群組（world-groups.inventories）可以用技能，預設只有冷兵器 RPG 世界。
