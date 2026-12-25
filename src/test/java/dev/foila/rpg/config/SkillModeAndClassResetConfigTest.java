@@ -54,6 +54,7 @@ class SkillModeAndClassResetConfigTest {
         SkillModeSettings s = new SkillModeSettings(Set.of("/msg", "Party Chat"));
         Assertions.assertTrue(s.allows("/foila skillmode"), "離開技能模式一律可以");
         Assertions.assertTrue(s.allows("/FOILA   sm"));
+        Assertions.assertTrue(s.allows("/foila mode"));
         Assertions.assertTrue(s.allows("/foilarpg:foila skillmode"));
         Assertions.assertTrue(s.allows("/msg Laifu hi"));
         Assertions.assertTrue(s.allows("/party chat hello"));

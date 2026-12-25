@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
 public record SkillModeSettings(Set<String> allowedCommands) {
 
     /** 一律可以用的指令：離開技能模式。 */
-    public static final Set<String> ALWAYS = Set.of("foila skillmode", "foila sm");
+    public static final Set<String> ALWAYS = Set.of("foila skillmode", "foila sm", "foila mode");
 
     public static final SkillModeSettings DEFAULTS = new SkillModeSettings(Set.of());
 
