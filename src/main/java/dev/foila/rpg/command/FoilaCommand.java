@@ -158,6 +158,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
     private void requirePlayer(CommandSender sender, java.util.function.Consumer<Player> action) {
         if (sender instanceof Player p) {
+            // 先用玩家實際所在的世界確認模式與進度群組（換世界事件可能漏掉），再讀資料
+            dev.foila.rpg.world.WorldModes wm = modes;
+            if (wm != null) {
+                wm.sync(p);
+            }
             action.accept(p);
         } else {
             sender.sendMessage(Component.text("此指令只能由玩家執行", NamedTextColor.RED));

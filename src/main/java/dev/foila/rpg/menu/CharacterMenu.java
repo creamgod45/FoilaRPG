@@ -31,7 +31,8 @@ import java.util.function.Consumer;
  *   <li>職業（/foila class）：還沒選職業時列出初始職業；選過時顯示目前職業、進階轉職與技能樹入口。只在 RPG 世界。</li>
  *   <li>進階轉職（/foila advance）：列出目前職業可以轉的進階職業、條件與費用，按了先確認。</li>
  * </ul>
- * 每次開啟都重新讀玩家目前進度群組的資料，所以在城市看到的是城市那份。
+ * 每次開啟、每次按按鈕前都先用玩家實際所在的世界確認進度群組，再讀那一份資料，所以在城市看到的是城市那份；
+ * 標題前面寫出是哪裡的進度（例如「末日城市・屬性」）。
  */
 public final class CharacterMenu {
 
@@ -44,6 +45,8 @@ public final class CharacterMenu {
     private final ClassAdvanceService advance;
     private final java.util.function.Function<Player, String> placeName;
     private volatile Consumer<Player> skillTree = p -> { };
+    /** 開選單與按鈕前，先用玩家實際所在的世界確認模式與進度群組（見 WorldModes#sync）。 */
+    private volatile Consumer<Player> sync = p -> { };
 
     /**
      * @param placeName 玩家所在的地方（例如「RPG 世界」「末日城市」），顯示在標題提示資料是哪一份
@@ -56,12 +59,18 @@ public final class CharacterMenu {
         this.placeName = placeName == null ? p -> "" : placeName;
     }
 
+    /** 開選單與按下按鈕前要做的世界比對（在玩家的執行緒上）。 */
+    public void setSync(Consumer<Player> sync) {
+        this.sync = sync == null ? p -> { } : sync;
+    }
+
     /** 技能樹的開法（職業選單裡的按鈕用）。 */
     public void setSkillTree(Consumer<Player> open) {
         this.skillTree = open == null ? p -> { } : open;
     }
 
     private Optional<PlayerProfile> profile(Player p) {
+        sync.accept(p);
         Optional<PlayerProfile> opt = profiles.get(p.getUniqueId());
         if (opt.isEmpty()) {
             Theme.error(p, "資料載入中，請稍後再試");
@@ -87,7 +96,8 @@ public final class CharacterMenu {
             }
         }
         int[] cols = shown.size() <= 3 ? THREE : SIX;
-        Menu.Builder b = Menu.builder("屬性（剩 " + s.attributePoints() + " 點）", 5);
+        String place = placeName.apply(p);
+        Menu.Builder b = Menu.builder((place.isEmpty() ? "" : place + "・") + "屬性（剩 " + s.attributePoints() + " 點）", 5);
         b.button(4, () -> summary(p), c -> { });
         for (int i = 0; i < shown.size() && i < cols.length; i++) {
             PrimaryAttribute a = shown.get(i);
@@ -125,7 +135,8 @@ public final class CharacterMenu {
         int allocated = s == null ? 0 : s.allocated().getOrDefault(a, 0);
         List<String> lore = new ArrayList<>();
         if (r != null) {
-            lore.add(String.format(Locale.ROOT, "目前 %.1f（含職業與裝備）", r.primary(a)));
+            lore.add(String.format(Locale.ROOT, profiles.modeProfile(p.getUniqueId()).classes()
+                    ? "目前 %.1f（含職業與裝備）" : "目前 %.1f（含裝備）", r.primary(a)));
         }
         lore.add("已分配 " + allocated + " 點");
         lore.add(effect(a));
@@ -144,6 +155,7 @@ public final class CharacterMenu {
 
     private void plus(Click c, PrimaryAttribute a, int n) {
         Player p = c.player();
+        sync.accept(p);
         PlayerProfile profile = profiles.get(p.getUniqueId()).orElse(null);
         if (profile == null) {
             return;
@@ -157,7 +169,16 @@ public final class CharacterMenu {
             Theme.error(p, "沒有可用的屬性點");
             return;
         }
+        String group = profiles.activeGroup(p.getUniqueId()).orElse("");
         editors.confirm(p, a.displayName() + " +" + real + "？（不能退回）", () -> {
+            sync.accept(p);
+            // 確認期間換了世界：不加到另一份進度，重開選單讓玩家看清楚是哪一份
+            if (!group.equals(profiles.activeGroup(p.getUniqueId()).orElse(""))
+                    || !profiles.modeProfile(p.getUniqueId()).active(a)) {
+                Theme.error(p, "你已經換到另一個世界群組，請重新確認");
+                editors.open(p, attributes(p));
+                return;
+            }
             int done = profiles.spendAttributes(p, a, real);
             if (done > 0) {
                 Theme.ok(p, a.displayName() + " +" + done);
@@ -261,6 +282,7 @@ public final class CharacterMenu {
 
     private void choose(Click c, RpgClass cls) {
         Player p = c.player();
+        sync.accept(p);
         if (!profiles.modeProfile(p.getUniqueId()).classes()) {
             Theme.error(p, "這個世界不能選職業，請回到 RPG 世界");
             return;
@@ -338,6 +360,7 @@ public final class CharacterMenu {
 
     private void confirmAdvance(Click c, RpgClass cls) {
         Player p = c.player();
+        sync.accept(p);
         if (!profiles.modeProfile(p.getUniqueId()).classes()) {
             Theme.error(p, "這個世界不能轉職，請回到 RPG 世界");
             return;

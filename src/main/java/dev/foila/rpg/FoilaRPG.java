@@ -147,6 +147,8 @@ public final class FoilaRPG extends JavaPlugin {
             for (Player online : Bukkit.getOnlinePlayers()) {
                 worldModes.track(online);
             }
+            // Folia 的跨世界傳送、死亡重生不一定觸發換世界事件：每隔幾秒用玩家實際所在的世界補比對
+            worldModes.startResync(dev.foila.rpg.world.WorldModes.RESYNC_SECONDS);
             groupsCmd.logLoadedWorlds();
             logWorldModes();
             bagSettings = BagConfig.load(getConfig(), BagConfig::isRealItem);
@@ -415,6 +417,7 @@ public final class FoilaRPG extends JavaPlugin {
         dev.foila.rpg.menu.CharacterMenu characterMenu = new dev.foila.rpg.menu.CharacterMenu(editors, profiles,
                 advanceService, p -> worldModes.modeOfPlayer(p.getUniqueId()).displayName());
         characterMenu.setSkillTree(skillMenu::open);
+        characterMenu.setSync(worldModes::sync);
         cmd.setCharacterMenu(characterMenu, advanceService);
         cmd.setWorldModes(worldModes);
         getCommand("foila").setExecutor(cmd);
@@ -458,8 +461,13 @@ public final class FoilaRPG extends JavaPlugin {
      * 玩家換到另一個進度群組的世界（在玩家的執行緒上，模式切換處理之前）：換上那邊的等級、經驗、屬性點、職業與技能，
      * 離開技能模式（技能列可能不同），重算屬性並提示。
      */
-    private void onProgressionSwitch(Player p, String from, String to) {
-        if (profiles == null || !profiles.activate(p.getUniqueId(), to)) {
+    private void onProgressionSwitch(Player p, String recorded, String to) {
+        if (profiles == null) {
+            return;
+        }
+        // 以玩家生效的那份為準（紀錄可能落後）；已經是 to 就不動
+        String from = profiles.activeGroup(p.getUniqueId()).orElse(recorded);
+        if (!profiles.activate(p.getUniqueId(), to)) {
             return;
         }
         if (skillService != null) {
