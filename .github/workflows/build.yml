@@ -96,6 +96,9 @@ jobs:
       - name: 打包插件 jar
         run: mvn -B -ntp -DskipTests package
 
+      - name: 打包技能圖示材質包補充包（overlay）
+        run: java tools/SkillIconPack.java src/main/resources/skill-icons.yml tools/skill-icons/textures target/foilarpg-skills-overlay.zip
+
       - name: 版本號
         id: version
         run: echo "version=$(mvn -B -ntp -q -DforceStdout help:evaluate -Dexpression=project.version)" >> "$GITHUB_OUTPUT"
@@ -103,7 +106,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: FoilaRPG-jar
-          path: target/FoilaRPG-*.jar
+          path: |
+            target/FoilaRPG-*.jar
+            target/foilarpg-skills-overlay.zip
           if-no-files-found: error
 
       - name: 失敗摘要
@@ -148,15 +153,17 @@ jobs:
           mv "dist/FoilaRPG-${VERSION}.jar" "$jar"
           notes="測試版 build ${build}（${stamp} 台北時間）：${BRANCH} 分支的 ${short}。
           需要 Folia 26.3 與 PostgreSQL；config.yml 會在啟動時自動升級（會先備份）。
-          資料庫結構遷移預設為手動模式：啟動後用 /foiladb status、/foiladb migrate。"
+          資料庫結構遷移預設為手動模式：啟動後用 /foiladb status、/foiladb migrate。
+          foilarpg-skills-overlay.zip 是技能圖示的材質包補充包，放進伺服器 tools\\ 後用 add-overlay.ps1 合併。"
+          overlay="dist/foilarpg-skills-overlay.zip"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$jar" --clobber
+            gh release upload "$tag" "$jar" "$overlay" --clobber
           else
             flags=(--prerelease --target "$GITHUB_SHA" --title "FoilaRPG ${VERSION} build ${build} (${stamp})" --notes "$notes")
             if [ "$PUBLISH" != "true" ]; then
               flags+=(--draft)
             fi
-            gh release create "$tag" "$jar" "${flags[@]}"
+            gh release create "$tag" "$jar" "$overlay" "${flags[@]}"
           fi
           {
             echo "### 預先發行版 ${tag}"

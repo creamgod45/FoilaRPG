@@ -38,7 +38,7 @@ public final class ConfigV19ClassResetAndSkillMode extends ConfigMigration {
             m.put("cooldown-hours", 24);
             m.put("refund-attributes", true);
             m.put("confirm-seconds", 30);
-            cfg.set("class-reset", m);
+            cfg.createSection("class-reset", m);
             cfg.setComments("class-reset", List.of(
                     "玩家重設職業（/foila class reset，v19 新增）：等級與經驗保留，職業清空可以重選，",
                     "已學技能忘掉並退回技能點、技能列清空；refund-attributes: true 時已分配的屬性點也退回。",

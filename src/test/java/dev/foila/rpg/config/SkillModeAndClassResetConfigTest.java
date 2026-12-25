@@ -80,6 +80,25 @@ class SkillModeAndClassResetConfigTest {
     }
 
     @Test
+    void everySkillHasAnIconPicture() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Path.of("tools", "skill-icons", "textures");
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isDirectory(dir), "從 repo 根目錄執行才檢查");
+        YamlConfiguration skills = resource("skills.yml");
+        List<String> missing = new ArrayList<>();
+        for (String id : skills.getConfigurationSection("skills").getKeys(false)) {
+            if (!java.nio.file.Files.exists(dir.resolve(id + ".png"))) {
+                missing.add(id);
+            }
+        }
+        for (String extra : List.of("mode_item", "empty_slot")) {
+            if (!java.nio.file.Files.exists(dir.resolve(extra + ".png"))) {
+                missing.add(extra);
+            }
+        }
+        Assertions.assertEquals(List.of(), missing, "技能圖示缺圖（tools/skill-icons/make_icons.py）");
+    }
+
+    @Test
     void skillIconProblems() {
         YamlConfiguration cfg = new YamlConfiguration();
         cfg.set("material", "NOT_A_THING");
