@@ -7,6 +7,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -42,18 +43,22 @@ import org.bukkit.event.player.PlayerTeleportEvent;
  */
 public final class SkillModeListener implements Listener {
 
+    private final org.bukkit.plugin.Plugin plugin;
     private final SkillService skills;
     private final SkillModeInventory inv;
     private final SkillModeSettings settings;
 
-    public SkillModeListener(SkillService skills, SkillModeInventory inv, SkillModeSettings settings) {
+    public SkillModeListener(org.bukkit.plugin.Plugin plugin, SkillService skills, SkillModeInventory inv,
+                             SkillModeSettings settings) {
+        this.plugin = plugin;
         this.skills = skills;
         this.inv = inv;
         this.settings = settings;
     }
 
+    /** 在技能模式中，或在致命傷害到死亡之間（鎖住）：一律擋下所有動作。 */
     private boolean in(HumanEntity p) {
-        return p instanceof Player && inv.active(p.getUniqueId());
+        return p instanceof Player && (inv.active(p.getUniqueId()) || locked.contains(p.getUniqueId()));
     }
 
     // ---- 登入、下線、換世界 ----
@@ -94,10 +99,18 @@ public final class SkillModeListener implements Listener {
 
     // ---- 死亡 ----
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    /**
+     * 技能模式中受到致命傷害：在這次傷害事件裡（原版處理死亡之前、同一個 tick）先結束技能模式、還原背包，
+     * 接著原版才判定死亡，死亡掉落、墓碑插件、PvP／PvE 掉落規則看到的都是真正的背包，技能模式物品不會進墓碑或掉落。
+     * 還原是同步做完的，中間沒有空檔讓玩家行動；保險起見從這裡到死亡事件結束（或撐過這一下，例如不死圖騰）
+     * 期間玩家仍視為「鎖住」：不能下指令、用物品、移動、開介面、丟、撿、交易、換格。
+     * 用 HIGHEST：在 MONITOR 之前，但其他插件已算好最後傷害（EliteMobs、MythicMobs 橋接）。
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLethalDamage(EntityDamageEvent event) {
         if (event.getEntity() instanceof Player p && in(p)
-                && event.getFinalDamage() >= p.getHealth() + p.getAbsorptionAmount()) {
+                && DeathDrops.lethal(event.getFinalDamage(), p.getHealth(), p.getAbsorptionAmount())) {
+            lock(p);
             skills.exitMode(p);
         }
     }
@@ -105,9 +118,56 @@ public final class SkillModeListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onDeath(PlayerDeathEvent event) {
         Player p = event.getPlayer();
-        if (inv.exitOnDeath(p, event.getDrops(), event.getKeepInventory())) {
+        DeathDrops<ItemStack> plan = inv.exitOnDeath(p, event.getDrops(), event.getKeepInventory());
+        if (plan != null) {
+            pendingDeaths.put(p.getUniqueId(), plan);
             skills.exitMode(p);
         }
+    }
+
+    /** 其他插件（墓碑、掉落規則）改過「保留背包」時補正掉落；死亡處理完，解除鎖定。 */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDeathDone(PlayerDeathEvent event) {
+        Player p = event.getPlayer();
+        DeathDrops<ItemStack> plan = pendingDeaths.remove(p.getUniqueId());
+        if (plan != null) {
+            plan.last(event.getDrops(), inv.items()::isMarker, event.getKeepInventory());
+        } else {
+            event.getDrops().removeIf(inv.items()::isMarker);
+        }
+        locked.remove(p.getUniqueId());
+    }
+
+    private final java.util.Map<java.util.UUID, DeathDrops<ItemStack>> pendingDeaths =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /** 致命傷害到死亡之間的玩家（正常是同一個 tick 內，保險用）。 */
+    private final java.util.Set<java.util.UUID> locked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private void lock(Player p) {
+        java.util.UUID id = p.getUniqueId();
+        locked.add(id);
+        // 撐過這一下（不死圖騰、其他插件取消死亡）：下一個 tick 解鎖
+        p.getScheduler().runDelayed(plugin, t -> locked.remove(id), () -> locked.remove(id), 2L);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onMoveWhileLocked(org.bukkit.event.player.PlayerMoveEvent event) {
+        if (locked.contains(event.getPlayer().getUniqueId()) && event.hasChangedPosition()) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onHeldWhileLocked(org.bukkit.event.player.PlayerItemHeldEvent event) {
+        if (locked.contains(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuitUnlock(PlayerQuitEvent event) {
+        locked.remove(event.getPlayer().getUniqueId());
+        pendingDeaths.remove(event.getPlayer().getUniqueId());
     }
 
     // ---- 模式中的限制 ----
@@ -215,7 +275,10 @@ public final class SkillModeListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onCommand(PlayerCommandPreprocessEvent event) {
-        if (!in(event.getPlayer()) || settings.allows(event.getMessage())) {
+        if (!in(event.getPlayer())) {
+            return;
+        }
+        if (!locked.contains(event.getPlayer().getUniqueId()) && settings.allows(event.getMessage())) {
             return;
         }
         event.setCancelled(true);

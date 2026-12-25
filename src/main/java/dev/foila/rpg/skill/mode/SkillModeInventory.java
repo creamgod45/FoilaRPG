@@ -228,25 +228,25 @@ public final class SkillModeInventory {
     }
 
     /**
-     * 死亡事件中才發現玩家還在技能模式（例如被插件直接設成 0 血）：還原背包，並讓死亡掉落與背包一致。
-     * {@code keepInventory} 為 false 時，還原的物品也加進掉落（伺服器之後會清空背包），技能模式物品一律不掉。
+     * 死亡事件中才發現玩家還在技能模式（例如被插件直接設成 0 血，沒有經過傷害事件）：還原背包，並讓死亡掉落與背包一致
+     * （見 {@link DeathDrops}）。技能模式物品一律不掉。回傳 null 表示玩家不在技能模式。
      */
-    public boolean exitOnDeath(Player p, List<ItemStack> drops, boolean keepInventory) {
+    public DeathDrops<ItemStack> exitOnDeath(Player p, List<ItemStack> drops, boolean keepInventory) {
         Session s = sessions.remove(p.getUniqueId());
-        drops.removeIf(items::isMarker);
         if (s == null) {
-            return false;
+            drops.removeIf(items::isMarker);
+            return null;
         }
         boolean complete = restore(p, s.stash);
-        if (!keepInventory) {
-            for (ItemStack it : p.getInventory().getStorageContents()) {
-                if (!empty(it)) {
-                    drops.add(it.clone());
-                }
+        List<ItemStack> restored = new ArrayList<>();
+        for (ItemStack it : p.getInventory().getStorageContents()) {
+            if (!empty(it)) {
+                restored.add(it.clone());
             }
         }
+        DeathDrops<ItemStack> plan = DeathDrops.first(drops, items::isMarker, restored, keepInventory);
         finish(p, complete, "死亡");
-        return true;
+        return plan;
     }
 
     private void finish(Player p, boolean complete, String reason) {

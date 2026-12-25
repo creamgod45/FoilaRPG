@@ -422,7 +422,7 @@ public final class FoilaRPG extends JavaPlugin {
         skillService.setModeInventory(skillModeInventory);
         equipment.setMainHandOverride(skillModeInventory::weaponOf);
         getServer().getPluginManager().registerEvents(
-                new dev.foila.rpg.skill.mode.SkillModeListener(skillService, skillModeInventory, skillModeSettings), this);
+                new dev.foila.rpg.skill.mode.SkillModeListener(this, skillService, skillModeInventory, skillModeSettings), this);
         for (Player p : Bukkit.getOnlinePlayers()) {
             final dev.foila.rpg.skill.mode.SkillModeInventory inv = skillModeInventory;
             p.getScheduler().run(this, t -> inv.recover(p, "插件啟用"), null);
