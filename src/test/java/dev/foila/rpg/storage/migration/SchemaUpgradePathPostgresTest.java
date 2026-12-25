@@ -377,7 +377,7 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'revision'"));
 
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7, 8), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, true);
 
             DbBackupStore.BackupInfo b = onlyBackup(e);
@@ -409,7 +409,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_f048777")) {
             buildF048777AtV4(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(5, 6, 7, 8), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 4, true);
             Assertions.assertEquals(4, onlyBackup(e).schemaVersion());
         }
@@ -420,7 +420,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_main")) {
             buildMainAtV3(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7, 8), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, false);
         }
     }
@@ -714,7 +714,7 @@ class SchemaUpgradePathPostgresTest {
                     Assertions.assertTrue(old.getMessage().contains("Cannot unwrap"), old.getMessage());
 
                     List<Migration> done = e.m().migrateToLatestAndVerify(conn, "test");
-                    Assertions.assertEquals(List.of(6, 7, 8), done.stream().map(Migration::version).toList());
+                    Assertions.assertEquals(List.of(6, 7, 8, 9), done.stream().map(Migration::version).toList());
 
                     List<DbBackupStore.BackupInfo> backups = e.m().listBackups();
                     Assertions.assertEquals(2, backups.size(), "建到 v5 時一份（v0），升 v6 前一份（v5）");
