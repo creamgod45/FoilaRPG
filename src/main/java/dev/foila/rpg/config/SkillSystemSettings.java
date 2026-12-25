@@ -19,6 +19,7 @@ import java.util.List;
  * @param resetMaxCents     重置費用上限（分）
  * @param resetCurrency     重置扣哪一種貨幣
  * @param allowedGroups     可以使用技能模式的背包群組（world-groups.inventories；預設只有冷兵器 RPG 世界 rpg）
+ * @param ignoreGameModes   這些遊戲模式（Bukkit GameMode 名稱）不用技能：F 照原版交換主副手，已在技能模式的人回到一般模式
  */
 public record SkillSystemSettings(
         boolean enabled,
@@ -29,16 +30,23 @@ public record SkillSystemSettings(
         double resetGrowth,
         long resetMaxCents,
         String resetCurrency,
-        java.util.Set<String> allowedGroups
+        java.util.Set<String> allowedGroups,
+        java.util.Set<String> ignoreGameModes
 ) {
 
     public SkillSystemSettings {
         allowedGroups = java.util.Set.copyOf(allowedGroups);
+        ignoreGameModes = ignoreGameModes == null ? IgnoredGameModes.DEFAULTS : java.util.Set.copyOf(ignoreGameModes);
     }
 
     public static final SkillSystemSettings DEFAULTS = new SkillSystemSettings(true, true, 400,
             ResourceRules.DEFAULTS, 50_000, 1.5, 5_000_000, "rpg",
-            java.util.Set.of("rpg"));
+            java.util.Set.of("rpg"), IgnoredGameModes.DEFAULTS);
+
+    /** 這個遊戲模式（{@code GameMode.name()}）用不用技能。 */
+    public boolean gameModeAllowed(String gameMode) {
+        return !ignoreGameModes.contains(gameMode);
+    }
 
     /** 第 n 次重置（n 從 0 起算，即目前已重置的次數）的費用（分）。 */
     public long resetCostCents(int resetsSoFar) {
@@ -97,6 +105,7 @@ public record SkillSystemSettings(
         return new SkillSystemSettings(s.getBoolean("enabled", d.enabled()), s.getBoolean("action-bar", d.actionBar()),
                 gcd, rules, base, growth, max, currency,
                 s.isList("allowed-groups") ? new java.util.HashSet<>(s.getStringList("allowed-groups"))
-                        : d.allowedGroups());
+                        : d.allowedGroups(),
+                IgnoredGameModes.read(s, "skill-system", problems));
     }
 }

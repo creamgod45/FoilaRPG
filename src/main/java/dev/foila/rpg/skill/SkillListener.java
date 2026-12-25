@@ -11,6 +11,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -22,6 +23,7 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
  *   <li>按副手鍵（F）切換技能模式；蹲下時按 F 仍是原版的交換主副手。</li>
  *   <li>技能模式中按快捷欄 1 到 4 施放技能列對應的技能，手上拿的東西不會換掉。</li>
  *   <li>換世界或死亡時回到一般模式。</li>
+ *   <li>skill-system.ignore-gamemodes 的遊戲模式（預設創造、觀察者）不偵測 F，換到這些模式時回到一般模式。</li>
  * </ul>
  * 這些事件都在玩家所屬的區域執行緒上觸發，技能直接在這裡施放。
  */
@@ -74,6 +76,13 @@ public final class SkillListener implements Listener {
         };
         if (msg != null) {
             p.sendActionBar(Component.text(msg, NamedTextColor.RED));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGameModeChange(PlayerGameModeChangeEvent event) {
+        if (!skills.settings().gameModeAllowed(event.getNewGameMode().name())) {
+            skills.exitMode(event.getPlayer());
         }
     }
 

@@ -35,7 +35,7 @@ public final class MenuKeyListener implements Listener {
             return;
         }
         MenuKey key = modes.rules().menuKey();
-        if (!key.enabled()) {
+        if (!key.enabled() || !key.gameModeAllowed(p.getGameMode().name())) {
             return;
         }
         key.commandFor(modes.modeOf(p.getWorld().getName())).ifPresent(cmd -> {

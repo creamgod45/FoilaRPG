@@ -145,3 +145,11 @@ class-advance:
 - 不放大：玩家造成的傷害（含有主人的寵物）、EliteMobs 精英怪（傷害看它的等級）、
   CityGen 拿槍 NPC 的子彈（PDC 有 `citygen:npc_gun`，CityGen 自己用 `survival.health-scale` 放大過）。
 - 沒有攻擊者的傷害（摔落、溺水、飢餓、CityGen 的出血與感染）不經過這裡；CityGen 的生存扣血看它的 `survival.health-scale`。
+
+## 創造、觀察者模式不處理 F 鍵（config v18）
+
+- `skill-system.ignore-gamemodes: [CREATIVE, SPECTATOR]`：這些遊戲模式按 F 不切換技能模式，照原版交換主副手；
+  已在技能模式的人切到這些模式時回到一般模式，也不能施放技能。
+- `world-modes.menu-key.ignore-gamemodes: [CREATIVE, SPECTATOR]`：這些遊戲模式按 Shift+F 不開選單，照原版交換主副手。
+  創造模式通常是在蓋東西，F 和 Shift+F 都照原版比較順手；要開選單用指令（城市 `/cm`）。
+- 可用 `SURVIVAL CREATIVE ADVENTURE SPECTATOR`（不分大小寫），`[]` = 每個模式都處理。沒寫這個鍵時也是預設略過創造與觀察者。

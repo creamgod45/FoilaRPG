@@ -98,7 +98,7 @@ public final class WorldModeConfig {
                 }
             }
         }
-        return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key")),
+        return new WorldModeRules(def, groups, profiles, menuKey(c.getConfigurationSection("menu-key"), problems),
                 progression(c.getConfigurationSection("progression"), problems), killXp);
     }
 
@@ -181,7 +181,7 @@ public final class WorldModeConfig {
     }
 
     /** world-modes.menu-key；沒有這個區段時用預設（開啟，城市 /cm，RPG 世界 player_main）。 */
-    private static MenuKey menuKey(ConfigurationSection s) {
+    private static MenuKey menuKey(ConfigurationSection s, List<String> problems) {
         if (s == null) {
             return MenuKey.DEFAULTS;
         }
@@ -195,7 +195,8 @@ public final class WorldModeConfig {
                 }
             }
         }
-        return new MenuKey(s.getBoolean("enabled", true), cmds);
+        return new MenuKey(s.getBoolean("enabled", true), cmds,
+                dev.foila.rpg.config.IgnoredGameModes.read(s, "world-modes.menu-key", problems));
     }
 
     private static ModeProfile profile(ConfigurationSection s, String path, ModeProfile d, List<String> problems) {

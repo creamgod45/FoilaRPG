@@ -129,10 +129,14 @@ public final class SkillService {
         return st != null && st.mode;
     }
 
-    /** 這個世界能不能用技能：世界模式要開放技能（城市不行），而且背包群組在 skill-system.allowed-groups 裡。 */
+    /**
+     * 這個玩家現在能不能用技能：世界模式要開放技能（城市不行），背包群組在 skill-system.allowed-groups 裡，
+     * 而且遊戲模式不在 skill-system.ignore-gamemodes（預設創造、觀察者不用技能，F 照原版）。
+     */
     public boolean allowedIn(Player player) {
         String world = player.getWorld().getName();
-        return settings.enabled() && skillsEnabledInWorld.test(world)
+        return settings.enabled() && settings.gameModeAllowed(player.getGameMode().name())
+                && skillsEnabledInWorld.test(world)
                 && settings.allowedGroups().contains(inventoryGroupOfWorld.apply(world));
     }
 

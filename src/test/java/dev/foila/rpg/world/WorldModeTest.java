@@ -340,4 +340,38 @@ class WorldModeTest {
         Assertions.assertEquals(22.5, dev.foila.rpg.listener.ModeMobDamageListenerAccess.scaled(4.5, 5), 1e-9);
         Assertions.assertEquals(4.5, dev.foila.rpg.listener.ModeMobDamageListenerAccess.scaled(4.5, Double.NaN), 1e-9);
     }
+    @Test
+    void creativeAndSpectatorIgnoreFKeyAndV18Migration() throws Exception {
+        YamlConfiguration def = resource("config.yml");
+        MenuKey key = WorldModeConfig.load(def, Set.of("rpg", "city")).menuKey();
+        Assertions.assertFalse(key.gameModeAllowed("CREATIVE"), "創造模式 Shift+F 照原版");
+        Assertions.assertFalse(key.gameModeAllowed("SPECTATOR"));
+        Assertions.assertTrue(key.gameModeAllowed("SURVIVAL"));
+        List<String> problems = new java.util.ArrayList<>();
+        dev.foila.rpg.config.SkillSystemSettings skills =
+                dev.foila.rpg.config.SkillSystemSettings.load(def, Set.of("rpg", "city"), problems);
+        Assertions.assertTrue(problems.isEmpty(), problems.toString());
+        Assertions.assertFalse(skills.gameModeAllowed("CREATIVE"), "創造模式 F 不切換技能模式");
+        Assertions.assertTrue(skills.gameModeAllowed("ADVENTURE"));
+        Assertions.assertFalse(dev.foila.rpg.config.SkillSystemSettings.DEFAULTS.gameModeAllowed("CREATIVE"),
+                "沒寫設定也預設略過創造模式");
+
+        YamlConfiguration cfg = new YamlConfiguration();
+        cfg.set("skill-system.enabled", true);
+        cfg.set("world-modes.menu-key.enabled", true);
+        new dev.foila.rpg.config.migration.ConfigV18IgnoreGameModes().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertEquals(List.of("CREATIVE", "SPECTATOR"), cfg.getStringList("skill-system.ignore-gamemodes"));
+        Assertions.assertEquals(List.of("CREATIVE", "SPECTATOR"), cfg.getStringList("world-modes.menu-key.ignore-gamemodes"));
+        cfg.set("skill-system.ignore-gamemodes", List.of());
+        new dev.foila.rpg.config.migration.ConfigV18IgnoreGameModes().apply(cfg, new ConfigMigration.Changes());
+        Assertions.assertTrue(cfg.getStringList("skill-system.ignore-gamemodes").isEmpty(), "已有的值不動");
+        problems.clear();
+        Assertions.assertTrue(dev.foila.rpg.config.SkillSystemSettings.load(cfg, Set.of(), problems)
+                .gameModeAllowed("CREATIVE"), "[] = 每個模式都偵測");
+
+        cfg.set("world-modes.menu-key.ignore-gamemodes", List.of("creative", "god"));
+        IllegalArgumentException ex = Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WorldModeConfig.load(cfg, Set.of("rpg")));
+        Assertions.assertTrue(ex.getMessage().contains("god"), ex.getMessage());
+    }
 }

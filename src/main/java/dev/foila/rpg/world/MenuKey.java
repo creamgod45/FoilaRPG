@@ -15,8 +15,18 @@ import java.util.Optional;
  *
  * @param enabled  是否啟用（關閉時 Shift+F 完全照原版，或交給別的插件）
  * @param commands 模式 → 指令
+ * @param ignoreGameModes 這些遊戲模式（Bukkit GameMode 名稱）不開選單，Shift+F 照原版交換主副手（預設創造、觀察者）
  */
-public record MenuKey(boolean enabled, Map<WorldMode, Command> commands) {
+public record MenuKey(boolean enabled, Map<WorldMode, Command> commands, java.util.Set<String> ignoreGameModes) {
+
+    public MenuKey(boolean enabled, Map<WorldMode, Command> commands) {
+        this(enabled, commands, dev.foila.rpg.config.IgnoredGameModes.DEFAULTS);
+    }
+
+    /** 這個遊戲模式（{@code GameMode.name()}）要不要處理 Shift+F。 */
+    public boolean gameModeAllowed(String gameMode) {
+        return !ignoreGameModes.contains(gameMode);
+    }
 
     /** 一條指令。 */
     public record Command(boolean console, String command) {
@@ -62,6 +72,8 @@ public record MenuKey(boolean enabled, Map<WorldMode, Command> commands) {
             m.putAll(commands);
         }
         commands = Collections.unmodifiableMap(m);
+        ignoreGameModes = ignoreGameModes == null ? dev.foila.rpg.config.IgnoredGameModes.DEFAULTS
+                : java.util.Set.copyOf(ignoreGameModes);
     }
 
     /** 這個模式要執行的指令；沒設定或空字串時 empty（不處理）。 */

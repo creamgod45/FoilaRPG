@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 17）
+# FoilaRPG 設定（config-version 18）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 17
+config-version: 18
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -236,6 +236,8 @@ world-modes:
   # 其他插件也綁了 Shift+F 開選單時要關掉那邊，不然會開兩次。
   menu-key:
     enabled: true
+    # 這些遊戲模式按 Shift+F 不開選單，照原版交換主副手。[] = 每個模式都開
+    ignore-gamemodes: [CREATIVE, SPECTATOR]
     commands:
       # RPG 世界：zMenu 的 player_main 選單（zMenu 1.1：/zm open <選單> [玩家]）
       rpg: "console: zm open player_main %player%"
@@ -385,6 +387,9 @@ skill-system:
   action-bar: true
   global-cooldown-ms: 400
   allowed-groups: [rpg]
+  # 這些遊戲模式按 F 不切換技能模式，照原版交換主副手；已在技能模式的人換過去時回到一般模式。
+  # 可用 SURVIVAL CREATIVE ADVENTURE SPECTATOR，[] = 每個模式都偵測
+  ignore-gamemodes: [CREATIVE, SPECTATOR]
   resources:
     rage: {max: 100, per-hit: 8, per-damage-taken: 1.5, decay-per-second: 5, combat-seconds: 8}
     energy: {max: 100, regen-per-second: 12}
