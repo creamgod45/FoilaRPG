@@ -16,12 +16,20 @@ commands:
   foilaadmin:
     aliases: [fadmin]
     description: 管理員調整玩家資料（線上或離線）：查看、重設或代選職業、轉職、屬性、經驗與等級、技能點
-    usage: /foilaadmin <info|class|attr|xp|level|skills|cooldown> <玩家> ...（最後可加 group=<進度群組>）
+    usage: /foilaadmin <info|class|attr|xp|level|skills|cooldown> <玩家> ...（最後可加 group=<進度群組>）；/foilaadmin notify
     permission: foila.admin.player
   foilamana:
     description: 補魔力（RPG 世界、法力職業）：立刻回滿、立刻回一些、隨時間回復；給道具與其他插件用指令觸發
     usage: /foilamana <full|add|regen|stop|info> <玩家> ...（最後加 -s 不回訊息）
     permission: foila.admin.mana
+  foilahp:
+    description: 補血（所有世界）：立刻回滿、立刻回一些、隨時間回復；用法和 /foilamana 一樣
+    usage: /foilahp <full|add|regen|stop|info> <玩家> ...（最後加 -s 不回訊息）
+    permission: foila.admin.hp
+  foilaxp:
+    description: 給職業經驗、經驗加成（永久、限時）
+    usage: /foilaxp <give|boost> ...
+    permission: foila.admin.xp
   foiladb:
     description: FoilaRPG 資料庫遷移（status、list、verify、backups、migrate、rollback）
     usage: /foiladb <status|list|verify|backups|migrate|rollback>
@@ -111,6 +119,7 @@ permissions:
       foila.admin.player.level: true
       foila.admin.player.skills: true
       foila.admin.player.cooldown: true
+      foila.admin.notify: true
   foila.admin.player.info:
     description: 查看玩家的職業、等級、經驗、點數（/foilaadmin info）
     default: op
@@ -134,4 +143,22 @@ permissions:
     default: op
   foila.admin.mana:
     description: 用 /foilamana 幫玩家補魔力（主控台一律可以）
+    default: op
+  foila.admin.hp:
+    description: 用 /foilahp 幫玩家補血（主控台一律可以）
+    default: op
+  foila.admin.xp:
+    description: /foilaxp 全部
+    default: op
+    children:
+      foila.admin.xp.give: true
+      foila.admin.xp.boost: true
+  foila.admin.xp.give:
+    description: /foilaxp give 給職業經驗
+    default: op
+  foila.admin.xp.boost:
+    description: /foilaxp boost 經驗加成（加、移除、查看）
+    default: op
+  foila.admin.notify:
+    description: /foilaadmin notify 全服通知開關
     default: op

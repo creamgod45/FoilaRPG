@@ -1,7 +1,8 @@
 package dev.foila.rpg.skill;
 
 import dev.foila.rpg.core.ManaRegen;
-import dev.foila.rpg.core.ResourcePool;
+import dev.foila.rpg.notify.Notifier;
+import dev.foila.rpg.notify.NotifyType;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -10,6 +11,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
@@ -18,24 +20,35 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
- * 補魔力（給道具、zMenu、MythicMobs 等其他插件用指令觸發，見 /foilamana）。只對 RPG 世界、資源是法力的職業有效。
+ * 補魔力、補血的共用機制（/foilamana、/foilahp）：給道具、zMenu、MythicMobs 等插件用指令觸發。
  *
  * <ul>
- *   <li>立刻回滿（full）、立刻回一些（add，點數或最大法力的百分比）。</li>
- *   <li>隨時間回復（regen）：在幾秒內一共回多少，依曲線分配，每隔 interval 秒回一次。</li>
+ *   <li>立刻回滿（full）、立刻回一些（add，點數或上限的百分比）。</li>
+ *   <li>隨時間回復（regen）：在幾秒內一共回多少，依曲線分配，每隔 interval 回一次。</li>
  * </ul>
  * 疊加規則：同一個效果名稱（id，預設 default）重新觸發時，取消舊的、從頭開始（像藥水重新喝一瓶）；
- * 不同名稱同時進行、各回各的（例如藥水和祭司技能）。每位玩家最多 {@link #MAX_EFFECTS} 個同時進行。
- * 法力不會超過上限。玩家死亡、下線、離開 RPG 世界時效果結束。
+ * 不同名稱同時進行、各回各的。每位玩家每種資源最多 {@link #MAX_EFFECTS} 個同時進行。不會超過上限。
+ * 玩家死亡、下線、換世界、或這個資源在目前的地方不能用時（{@link Meter} 給 empty）效果結束。
  * 所有方法都在玩家自己的區域執行緒上呼叫。
  */
-public final class ManaService implements Listener {
+public final class RestoreService implements Listener {
 
     public static final int MAX_EFFECTS = 8;
 
-    /** 數量：固定點數或最大法力的百分比。 */
+    /** 一種資源的讀寫（法力池、生命值）。 */
+    public interface Meter {
+        double current();
+
+        double max();
+
+        /** 增加（不超過上限）。 */
+        void gain(double amount);
+    }
+
+    /** 數量：固定點數或上限的百分比。 */
     public record Amount(double value, boolean percent) {
         public double of(double max) {
             return percent ? max * value / 100.0 : value;
@@ -69,52 +82,74 @@ public final class ManaService implements Listener {
     }
 
     private final Plugin plugin;
-    private final SkillService skills;
+    private final String name;
+    private final Function<Player, Optional<Meter>> meters;
+    private final String unavailable;
     private final Map<UUID, Map<String, Effect>> effects = new ConcurrentHashMap<>();
+    private volatile Notifier notifier;
 
-    public ManaService(Plugin plugin, SkillService skills) {
+    /**
+     * @param name        資源名稱（「魔力」「生命」）
+     * @param meters      玩家目前能不能補、補哪裡
+     * @param unavailable 不能補時的說明（接在玩家名稱後面）
+     */
+    public RestoreService(Plugin plugin, String name, Function<Player, Optional<Meter>> meters, String unavailable) {
         this.plugin = plugin;
-        this.skills = skills;
+        this.name = name;
+        this.meters = meters;
+        this.unavailable = unavailable;
     }
 
-    private Optional<ResourcePool> pool(Player p) {
-        return skills.manaPool(p);
+    public void setNotifier(Notifier notifier) {
+        this.notifier = notifier;
     }
 
-    private static Result noMana(Player p) {
-        return new Result(false, p.getName() + " 現在不能補魔力（要在 RPG 世界、已選職業、職業資源是法力）");
+    public String name() {
+        return name;
+    }
+
+    private void bar(Player p, String text) {
+        Notifier n = notifier;
+        Component c = Component.text(text, NamedTextColor.AQUA);
+        if (n == null) {
+            p.sendActionBar(c);
+        } else {
+            n.actionBar(p, NotifyType.RESTORE, c);
+        }
+    }
+
+    private Result unavailable(Player p) {
+        return new Result(false, p.getName() + unavailable);
     }
 
     public Result full(Player p) {
-        Optional<ResourcePool> pool = pool(p);
-        if (pool.isEmpty()) {
-            return noMana(p);
+        Optional<Meter> m = meters.apply(p);
+        if (m.isEmpty()) {
+            return unavailable(p);
         }
-        double before = pool.get().current();
-        pool.get().gain(pool.get().max());
-        p.sendActionBar(Component.text("魔力回滿", NamedTextColor.AQUA));
-        return new Result(true, p.getName() + " 魔力回滿（+" + fmt(pool.get().current() - before) + "）");
+        double before = m.get().current();
+        m.get().gain(m.get().max());
+        bar(p, name + "回滿");
+        return new Result(true, p.getName() + " " + name + "回滿（+" + fmt(m.get().current() - before) + "）");
     }
 
     public Result add(Player p, Amount amount) {
-        Optional<ResourcePool> pool = pool(p);
-        if (pool.isEmpty()) {
-            return noMana(p);
+        Optional<Meter> m = meters.apply(p);
+        if (m.isEmpty()) {
+            return unavailable(p);
         }
-        double before = pool.get().current();
-        pool.get().gain(amount.of(pool.get().max()));
-        double got = pool.get().current() - before;
-        p.sendActionBar(Component.text("魔力 +" + fmt(got), NamedTextColor.AQUA));
-        return new Result(true, p.getName() + " 魔力 +" + fmt(got));
+        double before = m.get().current();
+        m.get().gain(amount.of(m.get().max()));
+        double got = m.get().current() - before;
+        bar(p, name + " +" + fmt(got));
+        return new Result(true, p.getName() + " " + name + " +" + fmt(got));
     }
 
-    /**
-     * 開始隨時間回復。{@code intervalTicks} 是兩次回復之間的 tick 數（1 tick = 0.05 秒）。
-     */
+    /** 開始隨時間回復。{@code intervalTicks} 是兩次回復之間的 tick 數（1 tick = 0.05 秒）。 */
     public Result regen(Player p, String id, Amount amount, double seconds, ManaRegen.Curve curve, int intervalTicks) {
-        Optional<ResourcePool> pool = pool(p);
-        if (pool.isEmpty()) {
-            return noMana(p);
+        Optional<Meter> m = meters.apply(p);
+        if (m.isEmpty()) {
+            return unavailable(p);
         }
         Map<String, Effect> mine = effects.computeIfAbsent(p.getUniqueId(), k -> new ConcurrentHashMap<>());
         Effect old = mine.remove(id);
@@ -122,21 +157,21 @@ public final class ManaService implements Listener {
             old.task().cancel();
         }
         if (mine.size() >= MAX_EFFECTS) {
-            return new Result(false, p.getName() + " 同時進行的魔力回復已經有 " + MAX_EFFECTS + " 個");
+            return new Result(false, p.getName() + " 同時進行的" + name + "回復已經有 " + MAX_EFFECTS + " 個");
         }
-        double total = amount.of(pool.get().max());
+        double total = amount.of(m.get().max());
         if (!(total > 0)) {
-            return new Result(false, p.getName() + " 的最大法力是 0，沒有可以回的");
+            return new Result(false, p.getName() + " 的" + name + "上限是 0，沒有可以回的");
         }
         ManaRegen regen = new ManaRegen(total, seconds, curve);
         long start = System.nanoTime();
         UUID uuid = p.getUniqueId();
         ScheduledTask[] holder = new ScheduledTask[1];
+        int every = Math.max(1, intervalTicks);
         ScheduledTask task = p.getScheduler().runAtFixedRate(plugin, t -> {
             double elapsed = (System.nanoTime() - start) / 1e9;
-            Optional<ResourcePool> now = pool(p);
+            Optional<Meter> now = meters.apply(p);
             if (now.isEmpty()) {
-                // 離開 RPG 世界、換成不用法力的職業：結束
                 finish(uuid, id, t);
                 return;
             }
@@ -144,15 +179,15 @@ public final class ManaService implements Listener {
             if (regen.done(elapsed)) {
                 finish(uuid, id, t);
             }
-        }, () -> finish(uuid, id, holder[0]), Math.max(1, intervalTicks), Math.max(1, intervalTicks));
+        }, () -> finish(uuid, id, holder[0]), every, every);
         if (task == null) {
             return new Result(false, p.getName() + " 已經離線");
         }
         holder[0] = task;
         mine.put(id, new Effect(regen, task));
-        p.sendActionBar(Component.text("魔力回復中（" + fmt(seconds) + " 秒）", NamedTextColor.AQUA));
-        return new Result(true, p.getName() + " 開始回復魔力 " + fmt(total) + " 點／" + fmt(seconds) + " 秒（" + curve.id()
-                + "，每 " + fmt(Math.max(1, intervalTicks) / 20.0) + " 秒，效果 " + id + (old != null ? "，取代舊的" : "") + "）");
+        bar(p, name + "回復中（" + fmt(seconds) + " 秒）");
+        return new Result(true, p.getName() + " 開始回復" + name + " " + fmt(total) + " 點／" + fmt(seconds) + " 秒（"
+                + curve.id() + "，每 " + fmt(every / 20.0) + " 秒，效果 " + id + (old != null ? "，取代舊的" : "") + "）");
     }
 
     private void finish(UUID uuid, String id, ScheduledTask t) {
@@ -192,9 +227,8 @@ public final class ManaService implements Listener {
     }
 
     public String info(Player p) {
-        Optional<ResourcePool> pool = pool(p);
         StringBuilder sb = new StringBuilder(p.getName()).append("：");
-        sb.append(pool.map(x -> "法力 " + fmt(x.current()) + "/" + fmt(x.max())).orElse("沒有法力（不在 RPG 世界或不是法力職業）"));
+        sb.append(meters.apply(p).map(x -> name + " " + fmt(x.current()) + "/" + fmt(x.max())).orElse(unavailable.trim()));
         Map<String, Effect> mine = effects.get(p.getUniqueId());
         if (mine != null && !mine.isEmpty()) {
             sb.append("；回復中：");
@@ -211,6 +245,11 @@ public final class ManaService implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
+        stop(event.getPlayer(), null);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorld(PlayerChangedWorldEvent event) {
         stop(event.getPlayer(), null);
     }
 

@@ -79,3 +79,43 @@
 - 確認視窗、清單選擇按完後直接換成下一個畫面，不先關閉（舊版會先關再開，看起來一直被關掉）。只有後面沒有要開的畫面時才關閉。
 - 重設職業改成選單裡的確認視窗（說明費用與冷卻），確認後直接到選職業的畫面；冷卻中按鈕灰掉並顯示還要多久。
 - zMenu 可以直接開各畫面：`/foila hub`、`/foila attr`、`/foila class`、`/foila advance`、`/foila menu`（技能樹）。
+
+## 補血 /foilahp（權限 foila.admin.hp，v20）
+
+用法和 /foilamana 完全一樣（full、add、regen、stop、info，curve:、every:、id:、-s）。
+所有世界都能用（RPG 和城市），玩家死亡、創造或旁觀模式時不補。上限是玩家目前的最大生命值。
+
+```
+/foilahp full Steve
+/foilahp add Steve 30%
+/foilahp regen Steve 40 5 curve:ease-out every:0.5 id:potion
+```
+
+## 職業經驗 /foilaxp（權限 foila.admin.xp.give、foila.admin.xp.boost，v20）
+
+```
+/foilaxp give <玩家> <數量> [boost] [group=<群組>] [-s]
+/foilaxp boost <玩家> <倍率|+%> <時間|permanent> [id=<名稱>] [group=<群組>] [-s]
+/foilaxp boost remove <玩家> <名稱>
+/foilaxp boost list <玩家>
+```
+
+- give 預設給剛好這個量；加上 `boost` 才套用玩家的經驗加成。群組預設是玩家現在所在的進度群組（離線時 rpg），
+  可以用 `group=city` 指定。玩家離線也可以給（寫進資料庫）。會照常升級、拿點數，並送升級通知。
+- 打怪、Boss、城市任務（CityGen 透過 ProgressionService）拿的經驗都會套用加成。
+- 加成規則：同一個名稱（id，預設 default）重新給會取代；不同名稱相加（x1.5 和 x2 = x2.5）；
+  永久和限時一樣相加；加總後最多 `xp-boost.max-multiplier`（預設 x5）。限時加成用真實時間計算，離線也照樣倒數。
+  `group=rpg` 只在 RPG 有效，不寫是全部群組。存在 `data/xp-boosts.properties`，重開伺服器照樣有效。
+- 例：`/foilaxp boost Steve x2 1h id=event`、`/foilaxp boost Steve +20% permanent id=vip group=rpg`。
+
+## 通知（config.yml `notifications`，v20）
+
+種類：`level-up` 升級（標題、音效、聊天寫出拿到幾點）、`points` 拿到技能點或屬性點（升級以外）、
+`class` 選職業與轉職、`xp-gain` 獲得經驗（動作列，有加成時顯示倍率）、`xp-boost` 經驗加成開始與結束、
+`restore` 補魔力與補血（動作列）、`admin` 管理員調整了你的資料。
+
+- 系統關閉（全服）：config.yml `notifications.<種類>: false`，或 `/foilaadmin notify <種類|all> <on|off|default>`
+  （權限 foila.admin.notify；指令設定存在 `data/notify-system.properties`，蓋過 config，`default` 改回 config）。
+  `/foilaadmin notify list` 看目前狀態。
+- 個人關閉：`/foila notify <種類|all> <on|off>`，或角色選單（/foila）的「通知設定」按鈕。存在 `data/notify-players.properties`。
+- 兩層都開著才會收到。

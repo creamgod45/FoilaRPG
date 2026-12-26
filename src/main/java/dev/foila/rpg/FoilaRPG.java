@@ -111,6 +111,12 @@ public final class FoilaRPG extends JavaPlugin {
     private dev.foila.rpg.resourcepack.ResourcePackService resourcePacks;
     private dev.foila.rpg.config.ClassResetSettings classResetSettings = dev.foila.rpg.config.ClassResetSettings.DEFAULTS;
     private dev.foila.rpg.config.SkillModeSettings skillModeSettings = dev.foila.rpg.config.SkillModeSettings.DEFAULTS;
+    private dev.foila.rpg.notify.NotifyConfig notifyConfig = new dev.foila.rpg.notify.NotifyConfig(
+            java.util.EnumSet.noneOf(dev.foila.rpg.notify.NotifyType.class),
+            dev.foila.rpg.notify.NotifyConfig.DEFAULT_MAX_MULTIPLIER);
+    private dev.foila.rpg.notify.ProgressNotifier progressNotifier;
+    private dev.foila.rpg.notify.NotifyCommands notifyCommands;
+    private dev.foila.rpg.xp.XpService xpService;
     private dev.foila.rpg.config.SkillIconSettings skillIcons = dev.foila.rpg.config.SkillIconSettings.DEFAULTS;
     private dev.foila.rpg.skill.mode.SkillModeInventory skillModeInventory;
 
@@ -175,6 +181,7 @@ public final class FoilaRPG extends JavaPlugin {
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "guild.yml")), currencyIds, skillProblems);
             classResetSettings = dev.foila.rpg.config.ClassResetSettings.load(getConfig(), currencyIds, skillProblems);
             skillModeSettings = dev.foila.rpg.config.SkillModeSettings.load(getConfig(), skillProblems);
+            notifyConfig = dev.foila.rpg.notify.NotifyConfig.load(getConfig(), skillProblems);
             List<String> iconWarnings = new ArrayList<>();
             skillIcons = dev.foila.rpg.config.SkillIconSettings.load(
                     YamlConfiguration.loadConfiguration(new File(getDataFolder(), "skill-icons.yml")),
@@ -348,6 +355,7 @@ public final class FoilaRPG extends JavaPlugin {
 
         AttributeApplier applier = new AttributeApplier(this);
         profiles = new ProfileService(this, getLogger(), new ProfileRepository(database), settings, classes, skills, applier);
+        startNotifyAndXp();
         profiles.setModeProfile(worldModes::profileOf);
         // 等級、經驗、屬性點、職業、技能依進度群組各存一份（RPG 世界與末日城市分開）；換世界時換上那一份
         profiles.setProgressionGroup(worldModes::progressionGroupOfPlayer);
@@ -433,12 +441,8 @@ public final class FoilaRPG extends JavaPlugin {
         getCommand("foilagear").setTabCompleter(gearCmd);
         startGuilds();
         profiles.setOnRecompute(skillService::onStatsChanged);
-        // 補魔力（給道具、zMenu、MythicMobs 用指令觸發）
-        dev.foila.rpg.skill.ManaService mana = new dev.foila.rpg.skill.ManaService(this, skillService);
-        getServer().getPluginManager().registerEvents(mana, this);
-        dev.foila.rpg.skill.ManaCommand manaCmd = new dev.foila.rpg.skill.ManaCommand(this, mana);
-        getCommand("foilamana").setExecutor(manaCmd);
-        getCommand("foilamana").setTabCompleter(manaCmd);
+        // 補魔力、補血（給道具、zMenu、MythicMobs 用指令觸發）
+        startRestore();
         getServer().getPluginManager().registerEvents(new dev.foila.rpg.skill.SkillListener(skillService), this);
         for (Player p : Bukkit.getOnlinePlayers()) {
             skillService.onJoin(p);
@@ -453,6 +457,8 @@ public final class FoilaRPG extends JavaPlugin {
         dev.foila.rpg.menu.CharacterMenu characterMenu = new dev.foila.rpg.menu.CharacterMenu(editors, profiles,
                 advanceService, p -> worldModes.modeOfPlayer(p.getUniqueId()).displayName());
         characterMenu.setSkillTree(skillMenu::open);
+        characterMenu.setNotify(notifyCommands);
+        cmd.setNotify(notifyCommands);
         skillMenu.setParent(characterMenu::hub);
         // 角色主選單左下角「返回主選單」＝玩家所在模式的 Shift+F 選單（world-modes.menu-key）
         characterMenu.setMainMenu(
@@ -480,6 +486,87 @@ public final class FoilaRPG extends JavaPlugin {
         }
         getLogger().info("FoilaRPG 已啟用：" + classes.all().size() + " 個職業，" + skills.all().size() + " 個技能"
                 + "（主動技能 " + (skillSettings.enabled() ? "開啟，可用群組 " + skillSettings.allowedGroups() : "關閉") + "）");
+    }
+
+    /** 通知開關（系統、個人）、升級與點數通知、職業經驗加成。 */
+    private void startNotifyAndXp() {
+        Path data = getDataFolder().toPath().resolve("data");
+        dev.foila.rpg.notify.NotifyPrefs prefs = new dev.foila.rpg.notify.NotifyPrefs(
+                data.resolve("notify-system.properties"), data.resolve("notify-players.properties"),
+                notifyConfig.off(), getLogger());
+        dev.foila.rpg.notify.Notifier notifier = new dev.foila.rpg.notify.Notifier(this, prefs);
+        progressNotifier = new dev.foila.rpg.notify.ProgressNotifier(notifier);
+        notifyCommands = new dev.foila.rpg.notify.NotifyCommands(prefs);
+        profiles.setNotices(progressNotifier);
+        xpService = new dev.foila.rpg.xp.XpService(this,
+                new dev.foila.rpg.xp.XpBoosts(data.resolve("xp-boosts.properties"), getLogger()),
+                () -> notifyConfig.maxXpMultiplier());
+        xpService.setNotices(progressNotifier);
+        xpService.start(profiles);
+    }
+
+    /** /foilamana（RPG 世界、職業資源是法力時）與 /foilahp（所有世界）。 */
+    private void startRestore() {
+        dev.foila.rpg.skill.SkillService ss = skillService;
+        dev.foila.rpg.skill.RestoreService mana = new dev.foila.rpg.skill.RestoreService(this, "魔力",
+                p -> ss.manaPool(p).<dev.foila.rpg.skill.RestoreService.Meter>map(pool -> new dev.foila.rpg.skill.RestoreService.Meter() {
+                    @Override
+                    public double current() {
+                        return pool.current();
+                    }
+
+                    @Override
+                    public double max() {
+                        return pool.max();
+                    }
+
+                    @Override
+                    public void gain(double amount) {
+                        pool.gain(amount);
+                    }
+                }),
+                " 現在不能補魔力（要在 RPG 世界、已選職業、職業資源是法力）");
+        mana.setNotifier(progressNotifier == null ? null : progressNotifier.notifier());
+        getServer().getPluginManager().registerEvents(mana, this);
+        dev.foila.rpg.skill.RestoreCommand manaCmd = new dev.foila.rpg.skill.RestoreCommand(this, mana, "foilamana");
+        getCommand("foilamana").setExecutor(manaCmd);
+        getCommand("foilamana").setTabCompleter(manaCmd);
+
+        dev.foila.rpg.skill.RestoreService hp = new dev.foila.rpg.skill.RestoreService(this, "生命",
+                p -> {
+                    if (p.isDead() || p.getHealth() <= 0 || p.getGameMode() == org.bukkit.GameMode.CREATIVE
+                            || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+                        return java.util.Optional.empty();
+                    }
+                    org.bukkit.attribute.AttributeInstance attr = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+                    if (attr == null) {
+                        return java.util.Optional.empty();
+                    }
+                    return java.util.Optional.<dev.foila.rpg.skill.RestoreService.Meter>of(new dev.foila.rpg.skill.RestoreService.Meter() {
+                        @Override
+                        public double current() {
+                            return p.getHealth();
+                        }
+
+                        @Override
+                        public double max() {
+                            return attr.getValue();
+                        }
+
+                        @Override
+                        public void gain(double amount) {
+                            if (amount > 0 && !p.isDead() && p.getHealth() > 0) {
+                                p.setHealth(Math.min(attr.getValue(), p.getHealth() + amount));
+                            }
+                        }
+                    });
+                },
+                " 現在不能補血（已死亡、創造或旁觀模式）");
+        hp.setNotifier(progressNotifier == null ? null : progressNotifier.notifier());
+        getServer().getPluginManager().registerEvents(hp, this);
+        dev.foila.rpg.skill.RestoreCommand hpCmd = new dev.foila.rpg.skill.RestoreCommand(this, hp, "foilahp");
+        getCommand("foilahp").setExecutor(hpCmd);
+        getCommand("foilahp").setTabCompleter(hpCmd);
     }
 
     /** 玩家重設職業（/foila class reset）與管理員調整玩家資料（/foilaadmin）。 */
@@ -518,6 +605,17 @@ public final class FoilaRPG extends JavaPlugin {
                 classResetSettings.refundAttributes());
         getCommand("foilaadmin").setExecutor(adminCmd);
         getCommand("foilaadmin").setTabCompleter(adminCmd);
+        if (progressNotifier != null) {
+            dev.foila.rpg.notify.ProgressNotifier pn = progressNotifier;
+            service.setDefaultNotice((p, g, msg, before, after) -> pn.changed(p, g, before, after, msg));
+        }
+        adminCmd.setNotify(notifyCommands);
+        if (xpService != null) {
+            dev.foila.rpg.xp.XpCommand xpCmd = new dev.foila.rpg.xp.XpCommand(xpService, service, profiles);
+            xpCmd.setNotices(progressNotifier);
+            getCommand("foilaxp").setExecutor(xpCmd);
+            getCommand("foilaxp").setTabCompleter(xpCmd);
+        }
     }
 
     /** 玩家所在模式的選單指令（Shift+F 也是開這個）；關閉或沒設定時 empty。 */
@@ -703,6 +801,9 @@ public final class FoilaRPG extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (xpService != null) {
+            xpService.stop();
+        }
         if (skillModeInventory != null) {
             // 在自己執行緒上的玩家先還原背包；其他人的背包檔留著，下次登入還原
             skillModeInventory.shutdown();

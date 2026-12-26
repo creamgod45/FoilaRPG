@@ -28,9 +28,16 @@ import java.util.Set;
 public final class FoilaCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBS = List.of("status", "class", "advance", "attr", "skills", "menu", "unlock",
-            "bind", "mode", "skillmode", "hub", "boss", "bench");
+            "bind", "mode", "skillmode", "hub", "notify", "boss", "bench");
 
     private dev.foila.rpg.admin.ClassResetService classReset;
+
+    private dev.foila.rpg.notify.NotifyCommands notify;
+
+    /** 玩家自己的通知開關（/foila notify）。 */
+    public void setNotify(dev.foila.rpg.notify.NotifyCommands notify) {
+        this.notify = notify;
+    }
 
     /** 玩家重設職業（/foila class reset）。 */
     public void setClassReset(dev.foila.rpg.admin.ClassResetService classReset) {
@@ -175,6 +182,11 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                     skillService.exitMode(p);
                 } else if (classAndSkillAllowed(p, true)) {
                     skillService.toggleMode(p);
+                }
+            });
+            case "notify" -> requirePlayer(sender, p -> {
+                if (notify != null) {
+                    notify.personal(p, java.util.Arrays.asList(args).subList(1, args.length));
                 }
             });
             case "boss" -> requireAdmin(sender, () -> bossCommand(sender, args));
@@ -539,6 +551,7 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                 case "bind" -> filter(List.of("1", "2", "3", "4", "5", "6", "7", "8"), args[1]);
                 case "skills" -> filter(List.of("reset"), args[1]);
                 case "boss" -> filter(List.of("spawn", "status"), args[1]);
+                case "notify" -> filter(dev.foila.rpg.notify.NotifyCommands.completions(0, false), args[1]);
                 default -> List.of();
             };
         }
@@ -548,6 +561,9 @@ public final class FoilaCommand implements CommandExecutor, TabCompleter {
                     .orElse(List.of()));
             ids.add("clear");
             return filter(ids, args[2]);
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("notify")) {
+            return filter(dev.foila.rpg.notify.NotifyCommands.completions(1, false), args[2]);
         }
         if (args.length == 3 && args[0].equalsIgnoreCase("class") && args[1].equalsIgnoreCase("reset")) {
             return filter(List.of("confirm"), args[2]);

@@ -298,11 +298,50 @@ public final class CharacterMenu {
                 }
             });
         }
+        if (notify != null) {
+            b.button(20, () -> Icons.of(Material.BELL, "通知設定", Theme.NAME,
+                    List.of("升級、點數、轉職、經驗加成等通知", "可以個別關閉")), c -> openNotify(c.player()));
+        }
         if (hasMainMenu.test(p)) {
             b.button(18, () -> Icons.of(Material.ARROW, "返回主選單", Theme.NAME, List.of("回到伺服器選單")),
                     c -> openMainMenu.accept(c.player()));
         }
         return b.build();
+    }
+
+    private volatile dev.foila.rpg.notify.NotifyCommands notify;
+
+    /** 通知設定按鈕（個人開關）。 */
+    public void setNotify(dev.foila.rpg.notify.NotifyCommands notify) {
+        this.notify = notify;
+    }
+
+    /** 個人通知開關：每種一個按鈕，點一下切換；伺服器關掉的種類灰掉。 */
+    public void openNotify(Player p) {
+        dev.foila.rpg.notify.NotifyCommands n = notify;
+        if (n == null) {
+            return;
+        }
+        dev.foila.rpg.notify.NotifyType[] types = dev.foila.rpg.notify.NotifyType.values();
+        Menu.Builder b = Menu.builder("通知設定", 3).parent(hub(p));
+        int[] slots = {10, 11, 12, 13, 14, 15, 16};
+        for (int i = 0; i < types.length && i < slots.length; i++) {
+            dev.foila.rpg.notify.NotifyType t = types[i];
+            b.button(slots[i], () -> {
+                if (!n.prefs().systemEnabled(t)) {
+                    return disabled(t.displayName(), "伺服器已關閉這種通知");
+                }
+                boolean on = n.prefs().personalEnabled(p.getUniqueId(), t);
+                return Icons.of(on ? Material.LIME_DYE : Material.RED_DYE, t.displayName() + "：" + (on ? "開" : "關"),
+                        Theme.NAME, List.of("點一下" + (on ? "關閉" : "開啟")));
+            }, c -> {
+                if (n.prefs().systemEnabled(t)) {
+                    n.togglePersonal(c.player(), t);
+                    openNotify(c.player());
+                }
+            });
+        }
+        editors.open(p, b.build());
     }
 
     private static ItemStack disabled(String name, String why) {

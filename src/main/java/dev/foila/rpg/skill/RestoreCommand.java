@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * /foilamana：補魔力，給道具、zMenu、MythicMobs 等插件用指令觸發（主控台、指令方塊、有權限的玩家都可以）。
+ * /foilamana（補魔力）、/foilahp（補血）共用：給道具、zMenu、MythicMobs 等插件用指令觸發（主控台、指令方塊、有權限的玩家都可以）。
  *
  * <pre>
  * /foilamana full &lt;玩家&gt;                       立刻回滿
@@ -30,31 +30,34 @@ import java.util.function.Consumer;
  * 最後加 -s：不回訊息給下指令的人（給插件用，不洗主控台）。
  * </pre>
  */
-public final class ManaCommand implements CommandExecutor, TabCompleter {
+public final class RestoreCommand implements CommandExecutor, TabCompleter {
 
     /** 預設每 0.5 秒回一次。 */
     public static final int DEFAULT_INTERVAL_TICKS = 10;
 
     private final Plugin plugin;
-    private final ManaService mana;
+    private final RestoreService mana;
+    private final String label;
 
-    public ManaCommand(Plugin plugin, ManaService mana) {
+    /** @param label 指令名稱（foilamana、foilahp），用在說明裡 */
+    public RestoreCommand(Plugin plugin, RestoreService service, String label) {
         this.plugin = plugin;
-        this.mana = mana;
+        this.mana = service;
+        this.label = label;
     }
 
     /** 解析好的 regen 參數（純資料，方便測試）。 */
-    public record RegenArgs(ManaService.Amount amount, double seconds, ManaRegen.Curve curve, int intervalTicks,
+    public record RegenArgs(RestoreService.Amount amount, double seconds, ManaRegen.Curve curve, int intervalTicks,
                             String id) {
     }
 
     /** 解析 regen 的參數（玩家名之後的部分）；錯誤時 error 有訊息。 */
     public static RegenArgs parseRegen(List<String> a, Consumer<String> error) {
         if (a.size() < 2) {
-            error.accept("用法：/foilamana regen <玩家> <總量|百分比%> <秒數> [curve:...] [every:秒] [id:名稱]");
+            error.accept("用法：regen <玩家> <總量|百分比%> <秒數> [curve:...] [every:秒] [id:名稱]");
             return null;
         }
-        Optional<ManaService.Amount> amount = ManaService.Amount.parse(a.get(0));
+        Optional<RestoreService.Amount> amount = RestoreService.Amount.parse(a.get(0));
         if (amount.isEmpty()) {
             error.accept("總量要大於 0（點數最多 1000000，百分比最多 1000%）：" + a.get(0));
             return null;
@@ -133,9 +136,9 @@ public final class ManaCommand implements CommandExecutor, TabCompleter {
         switch (sub) {
             case "full" -> run(sender, target, silent, p -> mana.full(p));
             case "add" -> {
-                Optional<ManaService.Amount> a = rest.isEmpty() ? Optional.empty() : ManaService.Amount.parse(rest.get(0));
+                Optional<RestoreService.Amount> a = rest.isEmpty() ? Optional.empty() : RestoreService.Amount.parse(rest.get(0));
                 if (a.isEmpty()) {
-                    reply(sender, "用法：/foilamana add <玩家> <點數|百分比%>", false, silent);
+                    reply(sender, "用法：/" + label + " add <玩家> <點數|百分比%>", false, silent);
                     return true;
                 }
                 run(sender, target, silent, p -> mana.add(p, a.get()));
@@ -151,10 +154,10 @@ public final class ManaCommand implements CommandExecutor, TabCompleter {
             }
             case "stop" -> {
                 String id = rest.isEmpty() ? null : rest.get(0);
-                run(sender, target, silent, p -> new ManaService.Result(true,
-                        p.getName() + " 停止了 " + mana.stop(p, id) + " 個魔力回復"));
+                run(sender, target, silent, p -> new RestoreService.Result(true,
+                        p.getName() + " 停止了 " + mana.stop(p, id) + " 個" + mana.name() + "回復"));
             }
-            case "info" -> run(sender, target, false, p -> new ManaService.Result(true, mana.info(p)));
+            case "info" -> run(sender, target, false, p -> new RestoreService.Result(true, mana.info(p)));
             default -> usage(sender);
         }
         return true;
@@ -162,9 +165,9 @@ public final class ManaCommand implements CommandExecutor, TabCompleter {
 
     /** 排到目標玩家的執行緒上做，再回訊息給下指令的人。 */
     private void run(CommandSender sender, Player target, boolean silent,
-                     java.util.function.Function<Player, ManaService.Result> op) {
+                     java.util.function.Function<Player, RestoreService.Result> op) {
         target.getScheduler().run(plugin, t -> {
-            ManaService.Result r = op.apply(target);
+            RestoreService.Result r = op.apply(target);
             reply(sender, r.message(), r.ok(), silent);
         }, () -> reply(sender, "玩家已離線", false, silent));
     }
@@ -181,12 +184,13 @@ public final class ManaCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private static void usage(CommandSender s) {
+    private void usage(CommandSender s) {
+        String n = mana.name();
         for (String l : List.of(
-                "/foilamana full <玩家>　立刻回滿",
-                "/foilamana add <玩家> <點數|百分比%>　立刻回一些",
-                "/foilamana regen <玩家> <總量|百分比%> <秒數> [curve:linear|ease-in|ease-out|ease-in-out] [every:秒] [id:名稱]",
-                "/foilamana stop <玩家> [名稱]　/foilamana info <玩家>",
+                "/" + label + " full <玩家>　" + n + "立刻回滿",
+                "/" + label + " add <玩家> <點數|百分比%>　立刻回一些",
+                "/" + label + " regen <玩家> <總量|百分比%> <秒數> [curve:linear|ease-in|ease-out|ease-in-out] [every:秒] [id:名稱]",
+                "/" + label + " stop <玩家> [名稱]　/" + label + " info <玩家>",
                 "最後加 -s 不回訊息（給插件用）。同名效果重新觸發會取代，不同名稱同時進行。")) {
             s.sendMessage(Component.text(l, NamedTextColor.YELLOW));
         }

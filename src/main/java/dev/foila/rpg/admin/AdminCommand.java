@@ -31,6 +31,7 @@ import java.util.Optional;
  * /foilaadmin level &lt;玩家&gt; &lt;set|add|take&gt; &lt;數值&gt;
  * /foilaadmin skills &lt;玩家&gt; points &lt;set|add|take&gt; &lt;數值&gt; | reset
  * /foilaadmin cooldown &lt;玩家&gt; clear     （清掉玩家重設職業的冷卻）
+ * /foilaadmin notify [list] | &lt;種類|all&gt; &lt;on|off|default&gt;   （全服通知開關，權限 foila.admin.notify）
  * </pre>
  */
 public final class AdminCommand implements CommandExecutor, TabCompleter {
@@ -42,6 +43,12 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
     private final AdminPlayerService service;
     private final ClassResetCooldowns cooldowns;
     private final boolean refundAttributesOnReset;
+
+    private dev.foila.rpg.notify.NotifyCommands notify;
+
+    public void setNotify(dev.foila.rpg.notify.NotifyCommands notify) {
+        this.notify = notify;
+    }
 
     public AdminCommand(AdminPlayerService service, ClassResetCooldowns cooldowns, boolean refundAttributesOnReset) {
         this.service = service;
@@ -59,6 +66,14 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
             } else {
                 args.add(a);
             }
+        }
+        if (!args.isEmpty() && args.get(0).equalsIgnoreCase("notify")) {
+            if (!sender.hasPermission("foila.admin.notify")) {
+                sender.sendMessage(Component.text("沒有權限（foila.admin.notify）", NamedTextColor.RED));
+            } else if (notify != null) {
+                notify.system(sender, args.subList(1, args.size()));
+            }
+            return true;
         }
         if (args.size() < 2) {
             usage(sender);
@@ -217,6 +232,7 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
                 "/foilaadmin level <玩家> <set|add|take> <數值>",
                 "/foilaadmin skills <玩家> points <set|add|take> <數值>　或　skills <玩家> reset",
                 "/foilaadmin cooldown <玩家> clear",
+                "/foilaadmin notify [list] | <種類|all> <on|off|default>（全服通知開關）",
                 "每個指令最後可加 group=<進度群組>（預設 rpg）；玩家離線也可以改")) {
             s.sendMessage(Component.text(l, NamedTextColor.YELLOW));
         }
@@ -225,7 +241,12 @@ public final class AdminCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (args.length == 1) {
-            return filter(SUBS, args[0]);
+            List<String> subs = new ArrayList<>(SUBS);
+            subs.add("notify");
+            return filter(subs, args[0]);
+        }
+        if (args[0].equalsIgnoreCase("notify")) {
+            return filter(dev.foila.rpg.notify.NotifyCommands.completions(args.length - 2, true), args[args.length - 1]);
         }
         if (args.length == 2) {
             return filter(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);

@@ -1,8 +1,8 @@
-# FoilaRPG 設定（config-version 19）
+# FoilaRPG 設定（config-version 20）
 # 所有數值可自由調整。修改後重新載入或重啟生效（依伺服器設定）。
 # 設定有誤時插件會停用並在 log 列出問題。
 # 設定檔版本，由插件管理，請勿手動修改
-config-version: 19
+config-version: 20
 
 database:
   # PostgreSQL（插件專用帳號只能存取 minecraft 資料庫）
@@ -418,6 +418,24 @@ class-reset:
   cooldown-hours: 24
   refund-attributes: true
   confirm-seconds: 30
+
+# 通知：false = 全服關閉這種通知。管理員也可以用 /foilaadmin notify 改（會蓋過這裡，存在 data/notify-system.properties）。
+# 玩家可以用 /foila notify 或角色選單的「通知設定」自己關閉（存在 data/notify-players.properties）。
+# level-up 升級、points 拿到點數、class 選職業與轉職、xp-gain 獲得經驗（動作列）、
+# xp-boost 經驗加成開始與結束、restore 補魔力與補血（動作列）、admin 管理員調整了你的資料。
+notifications:
+  level-up: true
+  points: true
+  class: true
+  xp-gain: true
+  xp-boost: true
+  restore: true
+  admin: true
+
+# 職業經驗加成（/foilaxp boost）：同一個名稱重新給會取代，不同名稱相加（x1.5 和 x2 = x2.5），
+# 永久和限時一樣相加；max-multiplier 是加總後的上限。加成存在 data/xp-boosts.properties。
+xp-boost:
+  max-multiplier: 5.0
 
 boss:
   enabled: true

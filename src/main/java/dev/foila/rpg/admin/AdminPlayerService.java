@@ -36,6 +36,21 @@ public final class AdminPlayerService {
     public interface Op extends BiFunction<ProfileAdmin, PlayerProfile, ProfileAdmin.Result> {
     }
 
+    /** 改完之後通知線上玩家（在玩家的執行緒上呼叫）。 */
+    public interface Notice {
+        void send(Player p, String group, String message, PlayerProfile.Snapshot before, PlayerProfile.Snapshot after);
+    }
+
+    private volatile Notice defaultNotice = (p, g, msg, before, after) ->
+            p.sendMessage(Component.text("管理員調整了你的資料（" + g + "）：" + msg, NamedTextColor.GOLD));
+
+    /** 預設的玩家通知（管理員調整、升級、點數）。 */
+    public void setDefaultNotice(Notice notice) {
+        if (notice != null) {
+            this.defaultNotice = notice;
+        }
+    }
+
     private final Plugin plugin;
     private final ProfileService profiles;
     private final SkillService skills;
@@ -100,26 +115,34 @@ public final class AdminPlayerService {
      */
     public void execute(CommandSender sender, OfflinePlayer target, String group, String action, boolean needsClasses,
                         Op op) {
+        execute(sender, target, group, action, needsClasses, op, null);
+    }
+
+    /** 同上，{@code notice} 取代預設的玩家通知（null = 預設）。 */
+    public void execute(CommandSender sender, OfflinePlayer target, String group, String action, boolean needsClasses,
+                        Op op, Notice notice) {
         String bad = checkGroup(group, needsClasses);
         if (bad != null) {
             reply(sender, bad, false);
             return;
         }
-        run(sender, target, group, action, op, true);
+        run(sender, target, group, action, op, notice, true);
     }
 
-    private void run(CommandSender sender, OfflinePlayer target, String group, String action, Op op, boolean retry) {
+    private void run(CommandSender sender, OfflinePlayer target, String group, String action, Op op, Notice notice,
+                     boolean retry) {
         String name = target.getName() == null ? target.getUniqueId().toString() : target.getName();
         Player online = Bukkit.getPlayer(target.getUniqueId());
         if (online != null) {
-            online.getScheduler().run(plugin, t -> applyOnline(sender, online, name, group, action, op),
-                    () -> runOffline(sender, target.getUniqueId(), name, group, action, op, retry));
+            online.getScheduler().run(plugin, t -> applyOnline(sender, online, name, group, action, op, notice),
+                    () -> runOffline(sender, target.getUniqueId(), name, group, action, op, notice, retry));
             return;
         }
-        runOffline(sender, target.getUniqueId(), name, group, action, op, retry);
+        runOffline(sender, target.getUniqueId(), name, group, action, op, notice, retry);
     }
 
-    private void applyOnline(CommandSender sender, Player p, String name, String group, String action, Op op) {
+    private void applyOnline(CommandSender sender, Player p, String name, String group, String action, Op op,
+                             Notice notice) {
         Optional<PlayerProfile> profile = profiles.profileFor(p.getUniqueId(), group);
         if (profile.isEmpty()) {
             reply(sender, name + " 的資料還在載入，請稍後再試", false);
@@ -127,7 +150,8 @@ public final class AdminPlayerService {
         }
         PlayerProfile pp = profile.get();
         long rev = pp.revision();
-        String before = ProfileAdmin.summary(pp.snapshot());
+        PlayerProfile.Snapshot snapBefore = pp.snapshot();
+        String before = ProfileAdmin.summary(snapBefore);
         ProfileAdmin.Result r;
         try {
             r = op.apply(admin, pp);
@@ -145,18 +169,23 @@ public final class AdminPlayerService {
             reply(sender, name + "（線上，" + group + "）：" + r.message(), true);
             return;
         }
-        String after = ProfileAdmin.summary(pp.snapshot());
+        PlayerProfile.Snapshot snapAfter = pp.snapshot();
+        String after = ProfileAdmin.summary(snapAfter);
         audit.record(actor(sender), name + "(" + p.getUniqueId() + ")", group, action, r.message(), before, after);
         boolean active = profiles.refreshIfActive(p, group);
         if (active && r.classChanged() && skills != null && skills.modeInventory() != null) {
             skills.modeInventory().refresh(p);
         }
-        p.sendMessage(Component.text("管理員調整了你的資料（" + group + "）：" + r.message(), NamedTextColor.GOLD));
+        try {
+            (notice != null ? notice : defaultNotice).send(p, group, r.message(), snapBefore, snapAfter);
+        } catch (RuntimeException ex) {
+            log.log(Level.WARNING, "通知 " + name + " 失敗", ex);
+        }
         reply(sender, name + "（線上，" + group + "）：" + r.message(), true);
     }
 
     private void runOffline(CommandSender sender, UUID uuid, String name, String group, String action, Op op,
-                            boolean retry) {
+                            Notice notice, boolean retry) {
         record Out(ProfileAdmin.Result r, String before, String after, boolean changed) {
         }
         profiles.editOffline(uuid, name, group, pp -> {
@@ -170,7 +199,7 @@ public final class AdminPlayerService {
                 Player now = Bukkit.getPlayer(uuid);
                 if (retry && now != null) {
                     // 稍等讀檔完成再用線上方式改
-                    now.getScheduler().runDelayed(plugin, t -> run(sender, now, group, action, op, false), null, 40L);
+                    now.getScheduler().runDelayed(plugin, t -> run(sender, now, group, action, op, notice, false), null, 40L);
                 } else {
                     reply(sender, cause.getMessage(), false);
                 }
@@ -202,7 +231,7 @@ public final class AdminPlayerService {
             reply(sender, bad, false);
             return;
         }
-        run(sender, target, group, "info", (a, p) -> ProfileAdmin.Result.ok(describe(p.snapshot())), true);
+        run(sender, target, group, "info", (a, p) -> ProfileAdmin.Result.ok(describe(p.snapshot())), null, true);
     }
 
     private String describe(PlayerProfile.Snapshot s) {

@@ -282,6 +282,10 @@ public final class ProfileService {
             return false;
         }
         refresh(player);
+        ProgressNotices n = notices;
+        if (n != null) {
+            n.classChanged(player, "選擇了職業：" + target.get().name());
+        }
         return true;
     }
 
@@ -325,27 +329,78 @@ public final class ProfileService {
         return result;
     }
 
+    /** 升級、拿經驗、職業改變的通知（{@code dev.foila.rpg.notify.ProgressNotifier}）。 */
+    public interface ProgressNotices {
+        /** 拿到經驗（已套用加成）。 */
+        void xpGained(Player p, String group, long base, long given, double multiplier);
+
+        /** 升級（在玩家的執行緒上呼叫，屬性已重算）。 */
+        void levelUp(Player p, String group, int from, int to, int skillPoints, int attributePoints);
+
+        /** 選職業、轉職。 */
+        void classChanged(Player p, String message);
+    }
+
+    private volatile ProgressNotices notices;
+    /** 經驗加成：玩家、進度群組 → 倍率（1 = 沒有加成）。 */
+    private volatile java.util.function.BiFunction<UUID, String, Double> xpMultiplier = (u, g) -> 1.0;
+
+    public void setNotices(ProgressNotices notices) {
+        this.notices = notices;
+    }
+
+    public void setXpMultiplier(java.util.function.BiFunction<UUID, String, Double> f) {
+        this.xpMultiplier = f == null ? (u, g) -> 1.0 : f;
+    }
+
+    /** 玩家在這個進度群組目前的經驗倍率。 */
+    public double xpMultiplier(UUID uuid, String group) {
+        Double m = xpMultiplier.apply(uuid, group);
+        return m == null || !(m >= 1) ? 1.0 : m;
+    }
+
     /**
-     * 增加經驗（可能來自任何區域執行緒）。升級訊息與屬性套用會切回玩家自己的執行緒。
+     * 增加經驗（可能來自任何區域執行緒），套用經驗加成，記到玩家目前所在世界的進度群組。
+     * 升級訊息與屬性套用會切回玩家自己的執行緒。
      */
     public boolean grantXp(Player player, long amount) {
-        Optional<PlayerProfile> opt = get(player.getUniqueId());
-        if (opt.isEmpty() || amount <= 0) {
-            return false;
+        return grantXp(player, amount, true) >= 0;
+    }
+
+    /**
+     * 增加經驗；{@code boosted} 為 false 時不套用加成（管理員給的固定量）。回傳實際給的量，沒給時 -1。
+     */
+    public long grantXp(Player player, long amount, boolean boosted) {
+        Records records = cache.get(player.getUniqueId());
+        if (records == null || amount <= 0) {
+            return -1;
         }
-        PlayerProfile profile = opt.get();
+        String group = records.active;
+        PlayerProfile profile = records.active();
+        double mult = boosted ? xpMultiplier(player.getUniqueId(), group) : 1.0;
+        long given = Math.max(1, Math.round(amount * mult));
         RpgClass cls = currentClass(profile).orElse(null);
         int classMax = cls == null ? settings.levelCap() : cls.maxLevel();
-        int gained = profile.addXp(amount, curve, classMax,
+        int before = profile.level();
+        int gained = profile.addXp(given, curve, classMax,
                 settings.skillPointsPerLevel(), formulas.attributePointsPerLevel());
+        ProgressNotices n = notices;
+        if (n != null) {
+            n.xpGained(player, group, amount, given, mult);
+        }
         if (gained > 0) {
             int level = profile.level();
             player.getScheduler().run(plugin, t -> {
-                player.sendMessage(Component.text("升級了！目前等級 " + level, NamedTextColor.GOLD));
                 refresh(player);
+                if (n != null) {
+                    n.levelUp(player, group, before, level, gained * settings.skillPointsPerLevel(),
+                            gained * formulas.attributePointsPerLevel());
+                } else {
+                    player.sendMessage(Component.text("升級了！目前等級 " + level, NamedTextColor.GOLD));
+                }
             }, null);
         }
-        return true;
+        return given;
     }
 
     /** 30 級進階轉職。 */
@@ -357,6 +412,10 @@ public final class ProfileService {
         PlayerProfile.AdvanceResult r = profile.get().advance(classes.find(classId).orElse(null));
         if (r == PlayerProfile.AdvanceResult.OK) {
             refresh(player);
+            ProgressNotices n = notices;
+            if (n != null) {
+                n.classChanged(player, "轉職為 " + classes.find(classId).map(RpgClass::name).orElse(classId));
+            }
         }
         return r;
     }
