@@ -22,7 +22,8 @@ public final class Migrations {
             new V6WorldInventoriesAndBags(),
             new V7CurrencyPerWorldGroup(),
             new V8SkillLoadoutAndGuilds(),
-            new V9ProgressionPerWorldGroup()
+            new V9ProgressionPerWorldGroup(),
+            new V10AccessoriesAndMaterialStorage()
     );
 
     static {

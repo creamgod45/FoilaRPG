@@ -1,0 +1,62 @@
+# 素材倉庫（/foilamat，角色選單 /foila 也有按鈕）：免費使用，每種素材只記數量（v10 的 foila_material_storage），不佔格子。
+# 快速收納：/foilamat quick，或打開角色選單、素材倉庫、兌換介面時，直接點自己背包裡的素材就整疊收進倉庫。
+# 全部收納：選單裡的漏斗按鈕，或 /foilamat all。
+# 每次存入、取出、兌換都寫一筆 foila_material_log（不會自動刪除）。改完重新啟動生效。
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+enabled: true
+# 哪些進度群組能用（world-modes.progression）；每個群組各有一份倉庫。預設只有 RPG 世界。
+groups: [rpg]
+# 角色選單、素材倉庫、快速收納、兌換介面開著時，點自己背包的素材就收進倉庫
+click-deposit: true
+
+# 分類（倉庫裡可以依分類篩選）：代號: {name, icon}
+categories:
+  mythic: {name: 冒險素材, icon: AMETHYST_CLUSTER}
+  mob:    {name: 怪物掉落, icon: ROTTEN_FLESH}
+  ore:    {name: 礦物,     icon: IRON_INGOT}
+  plant:  {name: 植物,     icon: WHEAT}
+  other:  {name: 其他,     icon: CHEST}
+# 沒寫分類的素材放這一類
+default-category: other
+
+# 認得的素材。寫法：
+#   "vanilla:材質": 分類          原版物品（沒改名、沒有說明的才收）
+#   "mythic:內部名稱": {category: 分類, name: 顯示名稱}   MythicMobs 物品（name 不寫就用物品本身的名稱）
+items:
+  "vanilla:ROTTEN_FLESH": mob
+  "vanilla:BONE": mob
+  "vanilla:STRING": mob
+  "vanilla:SPIDER_EYE": mob
+  "vanilla:GUNPOWDER": mob
+  "vanilla:ENDER_PEARL": mob
+  "vanilla:BLAZE_ROD": mob
+  "vanilla:SLIME_BALL": mob
+  "vanilla:LEATHER": mob
+  "vanilla:FEATHER": mob
+  "vanilla:PHANTOM_MEMBRANE": mob
+  "vanilla:COAL": ore
+  "vanilla:RAW_IRON": ore
+  "vanilla:IRON_INGOT": ore
+  "vanilla:RAW_GOLD": ore
+  "vanilla:GOLD_INGOT": ore
+  "vanilla:RAW_COPPER": ore
+  "vanilla:COPPER_INGOT": ore
+  "vanilla:REDSTONE": ore
+  "vanilla:LAPIS_LAZULI": ore
+  "vanilla:QUARTZ": ore
+  "vanilla:DIAMOND": ore
+  "vanilla:EMERALD": ore
+  "vanilla:WHEAT": plant
+  "vanilla:SUGAR_CANE": plant
+  "vanilla:BAMBOO": plant
+  "vanilla:KELP": plant
+  "vanilla:CACTUS": plant
+  # "mythic:Wolf_Fang": {category: mythic, name: 狼牙}
+
+# 自動認得的 MythicMobs 素材：MythicMobs 物品設定的 Group 在 groups 裡，或內部名稱符合 patterns（* 任意多個字、? 一個字）
+mythic-auto:
+  groups: [Materials, Material, 素材]
+  patterns: []
+  category: mythic

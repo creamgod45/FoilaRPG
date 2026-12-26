@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 public final class Editors implements Listener {
 
     /** 函式庫介面版本（語意化版本）。 */
-    public static final String API_VERSION = "1.0.0";
+    public static final String API_VERSION = "1.1.0";
     /** 聊天室輸入的預設逾時秒數。 */
     public static final int DEFAULT_TIMEOUT_SECONDS = 60;
 
@@ -196,8 +196,19 @@ public final class Editors implements Listener {
         }
         // 選單裡不能放入或拿出任何物品（包括從自己背包 shift 點進來）
         event.setCancelled(true);
-        if (!(event.getWhoClicked() instanceof Player player)
-                || event.getClickedInventory() != event.getView().getTopInventory()) {
+        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() == null) {
+            return;
+        }
+        if (event.getClickedInventory() != event.getView().getTopInventory()) {
+            java.util.function.BiConsumer<Click, Integer> inv = holder.menu().inventoryClick();
+            if (inv != null && event.getClickedInventory() == event.getView().getBottomInventory()) {
+                try {
+                    inv.accept(new Click(player, event.getClick(), holder.menu(), this), event.getSlot());
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("編輯器背包點擊執行失敗（" + holder.menu().title() + "）：" + ex);
+                    Theme.error(player, "操作失敗：" + ex.getMessage());
+                }
+            }
             return;
         }
         Menu.Button b = holder.menu().button(event.getRawSlot());

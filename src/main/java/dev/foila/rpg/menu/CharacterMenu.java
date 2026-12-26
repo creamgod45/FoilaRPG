@@ -306,7 +306,31 @@ public final class CharacterMenu {
             b.button(18, () -> Icons.of(Material.ARROW, "返回主選單", Theme.NAME, List.of("回到伺服器選單")),
                     c -> openMainMenu.accept(c.player()));
         }
+        for (HubButton hb : hubButtons) {
+            b.button(hb.slot(), () -> hb.icon().apply(p), c -> hb.action().accept(c.player()));
+        }
+        java.util.function.BiConsumer<Click, Integer> inv = inventoryClick;
+        if (inv != null) {
+            b.onInventoryClick(inv);
+        }
         return b.build();
+    }
+
+    /** 其他功能放在角色主選單上的按鈕（飾品欄、素材倉庫）。 */
+    public record HubButton(int slot, java.util.function.Function<Player, ItemStack> icon, Consumer<Player> action) {
+    }
+
+    private final List<HubButton> hubButtons = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile java.util.function.BiConsumer<Click, Integer> inventoryClick;
+
+    /** 在角色主選單加一個按鈕（slot 不要跟既有的按鈕重複：2、6 目前空著）。 */
+    public void addHubButton(HubButton button) {
+        hubButtons.add(button);
+    }
+
+    /** 角色主選單開著時點自己背包的處理（素材倉庫的快速收納）。 */
+    public void setInventoryClick(java.util.function.BiConsumer<Click, Integer> handler) {
+        this.inventoryClick = handler;
     }
 
     private volatile dev.foila.rpg.notify.NotifyCommands notify;

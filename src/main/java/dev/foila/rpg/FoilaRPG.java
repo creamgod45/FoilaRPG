@@ -413,11 +413,14 @@ public final class FoilaRPG extends JavaPlugin {
         profiles.setExtraModifiers(id -> {
             List<dev.foila.rpg.core.StatModifier> buffs = skillService.buffModifiers(id);
             List<dev.foila.rpg.core.StatModifier> gear = equipment.modifiers(id);
-            if (buffs.isEmpty()) {
+            dev.foila.rpg.accessory.AccessoryService acc = accessoryService;
+            List<dev.foila.rpg.core.StatModifier> worn = acc == null ? List.of() : acc.modifiers(id);
+            if (buffs.isEmpty() && worn.isEmpty()) {
                 return gear;
             }
             List<dev.foila.rpg.core.StatModifier> all = new ArrayList<>(gear);
             all.addAll(buffs);
+            all.addAll(worn);
             return all;
         });
         skillService.addTickHook(equipment::check);
@@ -465,6 +468,7 @@ public final class FoilaRPG extends JavaPlugin {
                 p -> mainMenuCommand(p).isPresent(),
                 p -> mainMenuCommand(p).ifPresent(c -> dev.foila.rpg.world.MenuKeyListener.dispatch(this, getLogger(), p, c)));
         characterMenu.setSync(worldModes::sync);
+        startAccessoriesAndMaterials(editors, characterMenu, equipment);
         cmd.setCharacterMenu(characterMenu, advanceService);
         startPlayerAdmin(cmd, characterMenu);
         cmd.setWorldModes(worldModes);
@@ -570,6 +574,148 @@ public final class FoilaRPG extends JavaPlugin {
     }
 
     /** 玩家重設職業（/foila class reset）與管理員調整玩家資料（/foilaadmin）。 */
+    /** 飾品欄與素材倉庫（accessories.yml、materials.yml、exchange.yml；資料表 v10）。設定有錯只記警告、略過那一項。 */
+    private volatile dev.foila.rpg.accessory.AccessoryService accessoryService;
+
+    private void startAccessoriesAndMaterials(dev.foila.editor.Editors editors,
+                                              dev.foila.rpg.menu.CharacterMenu characterMenu,
+                                              dev.foila.rpg.gear.EquipmentService equipment) {
+        for (String f : List.of("accessories.yml", "materials.yml", "exchange.yml")) {
+            saveResourceIfMissing(f);
+        }
+        java.util.function.Predicate<String> validItem = m -> {
+            org.bukkit.Material mat = org.bukkit.Material.matchMaterial(m);
+            return mat != null && mat.isItem() && !mat.isAir();
+        };
+        List<String> problems = new ArrayList<>();
+        dev.foila.rpg.accessory.AccessorySettings accSettings = dev.foila.rpg.accessory.AccessorySettings.load(
+                YamlConfiguration.loadConfiguration(new File(getDataFolder(), "accessories.yml")), validItem,
+                e -> dev.foila.rpg.accessory.AccessoryService.potionType(e) != null, problems);
+        dev.foila.rpg.material.MaterialSettings matSettings = dev.foila.rpg.material.MaterialSettings.load(
+                YamlConfiguration.loadConfiguration(new File(getDataFolder(), "materials.yml")), validItem, problems);
+        dev.foila.rpg.material.ExchangeSettings exSettings = dev.foila.rpg.material.ExchangeSettings.load(
+                YamlConfiguration.loadConfiguration(new File(getDataFolder(), "exchange.yml")), validItem, problems);
+        for (String pr : problems) {
+            getLogger().warning("飾品／素材倉庫設定：" + pr);
+        }
+        java.util.function.Function<java.util.UUID, String> group = worldModes::progressionGroupOfPlayer;
+        java.util.function.Function<java.util.UUID, Integer> level = id -> profiles.get(id).map(dev.foila.rpg.core.PlayerProfile::level).orElse(0);
+        dev.foila.rpg.mythic.MythicItems mythic = new dev.foila.rpg.mythic.MythicItems(getLogger());
+
+        // 飾品欄
+        dev.foila.rpg.accessory.AccessoryItems accItems = new dev.foila.rpg.accessory.AccessoryItems(this, accSettings, mythic);
+        dev.foila.rpg.accessory.AccessoryService acc = new dev.foila.rpg.accessory.AccessoryService(this, getLogger(),
+                accItems, new dev.foila.rpg.accessory.AccessoryRepository(database), group, level);
+        acc.setRefreshStats(profiles::refreshStats);
+        accessoryService = acc;
+        skillService.addTickHook(p -> {
+            try {
+                acc.tick(p);
+            } catch (RuntimeException ex) {
+                getLogger().warning("飾品每秒檢查失敗（" + p.getName() + "）：" + ex);
+            }
+        });
+        dev.foila.rpg.accessory.AccessoryMenu accMenu = new dev.foila.rpg.accessory.AccessoryMenu(editors, acc);
+        accMenu.setParent(characterMenu::hub);
+        dev.foila.rpg.accessory.AccessoryCommand accCmd = new dev.foila.rpg.accessory.AccessoryCommand(this, acc, accMenu);
+        getCommand("foilaacc").setExecutor(accCmd);
+        getCommand("foilaacc").setTabCompleter(accCmd);
+
+        // 素材倉庫與兌換
+        dev.foila.rpg.material.MaterialRegistry registry = new dev.foila.rpg.material.MaterialRegistry(matSettings, mythic);
+        dev.foila.rpg.material.MaterialService mats = new dev.foila.rpg.material.MaterialService(this, getLogger(),
+                registry, new dev.foila.rpg.material.MaterialRepository(database), exSettings, group, level);
+        mats.setResults((ref, amount) -> exchangeResult(ref, amount, registry, accItems, equipment));
+        dev.foila.rpg.material.MaterialMenu matMenu = new dev.foila.rpg.material.MaterialMenu(editors, mats);
+        matMenu.setParent(characterMenu::hub);
+        dev.foila.rpg.material.MaterialCommand matCmd = new dev.foila.rpg.material.MaterialCommand(mats, matMenu);
+        getCommand("foilamat").setExecutor(matCmd);
+        getCommand("foilamat").setTabCompleter(matCmd);
+
+        getServer().getPluginManager().registerEvents(
+                new dev.foila.rpg.material.ForgetOnQuit(List.of(acc::forget, mats::forget)), this);
+
+        // 角色主選單：飾品（2）、素材倉庫（6）、兌換（24）；開著時點背包的素材就收進倉庫
+        characterMenu.setInventoryClick(matMenu::inventoryClick);
+        characterMenu.addHubButton(new dev.foila.rpg.menu.CharacterMenu.HubButton(2, p -> acc.usable(p)
+                ? dev.foila.editor.Icons.of(org.bukkit.Material.AMETHYST_SHARD, "飾品欄", dev.foila.editor.Theme.NAME,
+                List.of("項鍊、耳環、戒指、手環、腰帶、護符", "屬性加成與藥水效果"))
+                : dev.foila.editor.Icons.of(org.bukkit.Material.GRAY_DYE, "飾品欄", dev.foila.editor.Theme.TEXT,
+                List.of(accSettings.enabled() ? "只在 RPG 世界能用" : "沒有啟用")), accMenu::open));
+        characterMenu.addHubButton(new dev.foila.rpg.menu.CharacterMenu.HubButton(6, p -> mats.usable(p)
+                ? dev.foila.editor.Icons.of(org.bukkit.Material.CHEST, "素材倉庫", dev.foila.editor.Theme.NAME,
+                List.of("免費存放所有素材，只記數量", "這個選單開著時點背包裡的素材就收進去"))
+                : dev.foila.editor.Icons.of(org.bukkit.Material.GRAY_DYE, "素材倉庫", dev.foila.editor.Theme.TEXT,
+                List.of(matSettings.enabled() ? "只在 RPG 世界能用" : "沒有啟用")), matMenu::openStorage));
+        if (exSettings.enabled()) {
+            characterMenu.addHubButton(new dev.foila.rpg.menu.CharacterMenu.HubButton(24, p -> mats.usable(p)
+                    ? dev.foila.editor.Icons.of(org.bukkit.Material.ANVIL, "素材兌換", dev.foila.editor.Theme.NAME,
+                    List.of("用倉庫的素材換武器與道具"))
+                    : dev.foila.editor.Icons.of(org.bukkit.Material.GRAY_DYE, "素材兌換", dev.foila.editor.Theme.TEXT,
+                    List.of("只在 RPG 世界能用")), matMenu::openExchange));
+        }
+        getLogger().info("飾品欄：" + (accSettings.enabled() ? accSettings.slots().size() + " 格、"
+                + accSettings.defs().size() + " 種飾品，群組 " + accSettings.groups() : "停用")
+                + "；素材倉庫：" + (matSettings.enabled() ? matSettings.items().size() + " 種素材＋MythicMobs 自動，群組 "
+                + matSettings.groups() : "停用") + "；兌換：" + exSettings.recipes().size() + " 項");
+    }
+
+    /** 兌換結果：MythicMobs、原版、FoilaRPG 裝備（稀有度沒寫就隨機）、飾品。在玩家的執行緒上呼叫。 */
+    private java.util.Optional<List<org.bukkit.inventory.ItemStack>> exchangeResult(
+            dev.foila.rpg.material.ItemRef ref, int amount, dev.foila.rpg.material.MaterialRegistry registry,
+            dev.foila.rpg.accessory.AccessoryItems accItems, dev.foila.rpg.gear.EquipmentService equipment) {
+        List<org.bukkit.inventory.ItemStack> out = new ArrayList<>();
+        int n = Math.max(1, amount);
+        switch (ref.kind()) {
+            case MYTHIC, VANILLA -> {
+                java.util.Optional<org.bukkit.inventory.ItemStack> sample = registry.create(ref.key(), 1);
+                if (sample.isEmpty()) {
+                    return java.util.Optional.empty();
+                }
+                int max = Math.max(1, sample.get().getMaxStackSize());
+                for (int left = n; left > 0; left -= max) {
+                    org.bukkit.inventory.ItemStack s = sample.get().clone();
+                    s.setAmount(Math.min(max, left));
+                    out.add(s);
+                }
+            }
+            case GEAR -> {
+                dev.foila.rpg.gear.GearSettings gs = gearSettings;
+                if (gs == null || !gs.enabled()) {
+                    return java.util.Optional.empty();
+                }
+                dev.foila.rpg.core.gear.GearRules rules = gs.rules();
+                dev.foila.rpg.core.gear.GearTemplate t = rules.templates().get(ref.id());
+                if (t == null) {
+                    return java.util.Optional.empty();
+                }
+                java.util.concurrent.ThreadLocalRandom rnd = java.util.concurrent.ThreadLocalRandom.current();
+                for (int i = 0; i < n; i++) {
+                    dev.foila.rpg.core.gear.GearRarity r = ref.extra().isEmpty() ? rules.rollRarity(rnd)
+                            : rules.rarity(ref.extra()).orElse(null);
+                    if (r == null) {
+                        return java.util.Optional.empty();
+                    }
+                    out.add(equipment.items().create(t, rules.generate(t, r, rnd), rules));
+                }
+            }
+            case ACCESSORY -> {
+                dev.foila.rpg.accessory.AccessorySettings.Def d = accItems.settings().defs().get(ref.id());
+                if (d == null) {
+                    return java.util.Optional.empty();
+                }
+                for (int i = 0; i < n; i++) {
+                    java.util.Optional<org.bukkit.inventory.ItemStack> it = accItems.create(d);
+                    if (it.isEmpty()) {
+                        return java.util.Optional.empty();
+                    }
+                    out.add(it.get());
+                }
+            }
+        }
+        return out.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(out);
+    }
+
     private void startPlayerAdmin(FoilaCommand cmd, dev.foila.rpg.menu.CharacterMenu characterMenu) {
         dev.foila.rpg.admin.ProfileAdmin admin = new dev.foila.rpg.admin.ProfileAdmin(
                 new dev.foila.rpg.admin.ProfileAdmin.Context(skills, classes, profiles.curve(),

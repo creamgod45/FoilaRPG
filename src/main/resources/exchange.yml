@@ -1,0 +1,40 @@
+# 素材兌換（/foilamat exchange，素材倉庫與快速收納裡也有按鈕）：用素材倉庫裡的素材換物品，不用錢。
+# 先在資料庫扣素材，成功才給物品；給不出去（換了世界、MythicMobs 沒有這個物品）就把素材退回倉庫。改完重新啟動生效。
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+enabled: true
+
+# 兌換項目（依順序顯示）：
+#   result     換到什麼：mythic:內部名稱（MythicMobs 做的武器）、gear:樣板[:稀有度]（equipment.yml，沒寫稀有度＝隨機）、
+#              accessory:飾品（accessories.yml）、vanilla:材質
+#   amount     一次換幾個（預設 1）
+#   cost       每次扣哪些素材（素材倉庫裡的）："素材": 數量
+#   name       選單上的名稱（不寫就用物品本身的名稱）
+#   level      需要的等級（所在進度群組的等級）；permission 需要的權限（不寫＝不用）
+#   confirm    true = 兌換前先確認；max-batch Shift+點一次最多換幾次（預設 10）
+#   lore       多加的說明
+recipes:
+  wolf_fang_necklace:
+    result: "accessory:wolf_fang_necklace"
+    cost:
+      "vanilla:BONE": 32
+      "vanilla:LEATHER": 8
+      "vanilla:IRON_INGOT": 4
+    confirm: true
+  adventurer_sword:
+    result: "gear:adventurer_sword"
+    cost:
+      "vanilla:IRON_INGOT": 12
+      "vanilla:STRING": 8
+    lore: [稀有度隨機]
+    confirm: true
+  # MythicMobs 武器範例：把 result 和 cost 換成伺服器上的 MythicMobs 物品內部名稱
+  # flame_sword:
+  #   result: "mythic:FlameSword"
+  #   level: 20
+  #   cost:
+  #     "mythic:FireCrystal": 10
+  #     "mythic:Wolf_Fang": 20
+  #     "vanilla:DIAMOND": 2
+  #   confirm: true

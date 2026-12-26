@@ -126,7 +126,7 @@ public final class GearItems {
     }
 
     /** 例如「+3 物理防禦」、「+10% 近戰攻擊」。 */
-    static String describe(StatModifier m, double scale) {
+    public static String describe(StatModifier m, double scale) {
         double v = m.amount() * scale;
         String name = m.primary().map(PrimaryAttribute::displayName)
                 .or(() -> m.derived().map(DerivedStat::displayName)).orElse(m.stat());

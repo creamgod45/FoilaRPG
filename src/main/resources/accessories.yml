@@ -1,0 +1,83 @@
+# 飾品欄（/foilaacc，角色選單 /foila 也有按鈕）。跟末日城市的收納裝備（CityGen /cggear）完全分開：自己的欄位、自己的資料表。
+# 戴著的飾品存在資料庫（v10 的 foila_accessory），不佔原版盔甲欄，死亡不會掉。改完重新啟動生效。
+# 飾品的屬性加成跟裝備一樣由 FoilaRPG 計算；藥水效果戴著時一直有（不冒粒子），卸下或離開 RPG 世界就消失。
+# 管理員：/foilaacc give <玩家> <飾品>、/foilaacc list
+# 檔案版本，由插件管理，請勿手動修改
+config-version: 1
+
+enabled: true
+# 哪些進度群組能用（world-modes.progression）。預設只有 RPG 世界：城市不帶 RPG 的加成，也打不開飾品欄。
+groups: [rpg]
+
+# 飾品欄：類別代號: {name 顯示名稱, count 幾格, icon 空格時的圖示}。全部加起來最多 14 格。
+slots:
+  necklace: {name: 項鍊, count: 1, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+  earring:  {name: 耳環, count: 2, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+  ring:     {name: 戒指, count: 2, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+  bracelet: {name: 手環, count: 1, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+  belt:     {name: 腰帶, count: 1, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+  charm:    {name: 護符, count: 1, icon: LIGHT_GRAY_STAINED_GLASS_PANE}
+
+# 飾品：
+#   type       放哪一類欄位（上面 slots 的代號）
+#   material   原版材質（FoilaRPG 自己發的飾品長這樣）；model-data 資源包自訂模型（0 = 不用）
+#   mythic     MythicMobs 物品的內部名稱：寫了就把那種 MythicMobs 物品也當成這個飾品（發飾品時改由 MythicMobs 產生）
+#   level      需求等級（沒到可以先戴，到了才生效）
+#   stats      屬性加成，寫法同 equipment.yml（stat 可用 str vit agi dex int luk 或 hp mp atk matk def mdef crit_rate…；op add 或 scalar）
+#   effects    藥水效果：type 用原版名稱（speed、haste、strength、jump_boost、regeneration、resistance、fire_resistance、
+#              water_breathing、night_vision、health_boost、luck…），amplifier 0 = 一級
+#   unique     true = 同時只能戴一個
+#   lore       多加的說明
+accessories:
+  wolf_fang_necklace:
+    name: 狼牙項鍊
+    type: necklace
+    material: BONE
+    level: 1
+    stats: [{stat: str, op: add, amount: 2}, {stat: atk, op: add, amount: 1}]
+  owl_earring:
+    name: 夜梟耳環
+    type: earring
+    material: ENDER_EYE
+    level: 5
+    effects: [{type: night_vision, amplifier: 0}]
+    unique: true
+  swift_ring:
+    name: 疾風戒指
+    type: ring
+    material: GOLD_NUGGET
+    level: 5
+    stats: [{stat: agi, op: add, amount: 2}, {stat: evasion, op: add, amount: 5}]
+  sage_ring:
+    name: 賢者戒指
+    type: ring
+    material: LAPIS_LAZULI
+    level: 5
+    stats: [{stat: int, op: add, amount: 2}, {stat: mp, op: add, amount: 15}]
+  guardian_bracelet:
+    name: 守護手環
+    type: bracelet
+    material: IRON_NUGGET
+    level: 10
+    stats: [{stat: def, op: add, amount: 3}, {stat: hp, op: add, amount: 10}]
+  hunter_belt:
+    name: 獵人腰帶
+    type: belt
+    material: LEATHER
+    level: 10
+    stats: [{stat: dex, op: add, amount: 2}, {stat: ranged_bonus, op: add, amount: 0.03}]
+  sea_charm:
+    name: 海潮護符
+    type: charm
+    material: NAUTILUS_SHELL
+    level: 15
+    effects: [{type: water_breathing, amplifier: 0}, {type: dolphins_grace, amplifier: 0}]
+    unique: true
+  # MythicMobs 做的飾品：把 mythic 改成 MythicMobs 物品的內部名稱
+  # flame_ring:
+  #   name: 火焰戒指
+  #   type: ring
+  #   mythic: FlameRing
+  #   level: 20
+  #   stats: [{stat: matk, op: add, amount: 5}]
+  #   effects: [{type: fire_resistance, amplifier: 0}]

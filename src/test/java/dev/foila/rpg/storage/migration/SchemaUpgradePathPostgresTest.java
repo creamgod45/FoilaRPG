@@ -311,7 +311,7 @@ class SchemaUpgradePathPostgresTest {
     /** 升到 HEAD 後的共同檢查。baselineUpTo：舊版插件記錄、應被補記 baseline 的最高版本。 */
     private void assertUpgradedToHead(Env e, int baselineUpTo, boolean hadEconomy) throws Exception {
         List<SchemaMigrator.Applied> rows = applied(e);
-        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9), rows.stream().map(SchemaMigrator.Applied::version).toList());
+        Assertions.assertEquals(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), rows.stream().map(SchemaMigrator.Applied::version).toList());
         int lastRank = 0;
         for (SchemaMigrator.Applied a : rows) {
             Migration m = Migrations.byVersion(a.version()).orElseThrow();
@@ -377,7 +377,7 @@ class SchemaUpgradePathPostgresTest {
             Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'revision'"));
 
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9, 10), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, true);
 
             DbBackupStore.BackupInfo b = onlyBackup(e);
@@ -410,7 +410,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_f048777")) {
             buildF048777AtV4(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(5, 6, 7, 8, 9, 10), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 4, true);
             Assertions.assertEquals(4, onlyBackup(e).schemaVersion());
         }
@@ -421,7 +421,7 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_main")) {
             buildMainAtV3(e);
             List<Migration> done = e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));
-            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9), done.stream().map(Migration::version).toList());
+            Assertions.assertEquals(List.of(4, 5, 6, 7, 8, 9, 10), done.stream().map(Migration::version).toList());
             assertUpgradedToHead(e, 3, false);
         }
     }
@@ -548,6 +548,17 @@ class SchemaUpgradePathPostgresTest {
         try (Env e = new Env("foila_mig_rollback")) {
             buildF048777AtV4(e);
             e.q(conn -> e.m().migrateToLatestAndVerify(conn, "test"));   // 備份 #1（v4）
+
+            // v10 → v9：會刪除飾品欄與素材倉庫，需要確認；三張表會先備份
+            e.exec("INSERT INTO foila_material_storage (uuid, grp, material, amount) VALUES ('" + P1 + "', 'rpg', 'vanilla:BONE', 5)");
+            MigrationException needConfirm10 = Assertions.assertThrows(MigrationException.class,
+                    () -> e.q(conn -> e.m().rollback(conn, 9, false, false, "test")));
+            Assertions.assertTrue(needConfirm10.getMessage().contains("--confirm-data-loss"), needConfirm10.getMessage());
+            SchemaMigrator.RollbackOutcome r10 = e.q(conn -> e.m().rollback(conn, 9, true, false, "test"));
+            Assertions.assertEquals(10, r10.backup().schemaVersion());
+            Assertions.assertTrue(r10.backup().tables().stream().anyMatch(t -> t.table().equals("foila_material_storage") && t.rows() == 1));
+            Assertions.assertEquals(0, e.count("SELECT COUNT(*) FROM pg_tables WHERE schemaname = current_schema()"
+                    + " AND tablename IN ('foila_accessory', 'foila_material_storage', 'foila_material_log')"));
 
             // v9 → v8：會刪除 rpg 以外的進度群組（末日城市的等級），需要確認；玩家資料表會先備份
             e.exec("INSERT INTO foila_player (uuid, prog_group, name, level, xp, skill_points, attribute_points,"
@@ -715,7 +726,7 @@ class SchemaUpgradePathPostgresTest {
                     Assertions.assertTrue(old.getMessage().contains("Cannot unwrap"), old.getMessage());
 
                     List<Migration> done = e.m().migrateToLatestAndVerify(conn, "test");
-                    Assertions.assertEquals(List.of(6, 7, 8, 9), done.stream().map(Migration::version).toList());
+                    Assertions.assertEquals(List.of(6, 7, 8, 9, 10), done.stream().map(Migration::version).toList());
 
                     List<DbBackupStore.BackupInfo> backups = e.m().listBackups();
                     Assertions.assertEquals(2, backups.size(), "建到 v5 時一份（v0），升 v6 前一份（v5）");

@@ -113,21 +113,44 @@ public final class SchemaVerifier {
             new Col("foila_guild_ledger", "amount_cents", "bigint", true),
             new Col("foila_guild_ledger", "balance_after_cents", "bigint", true),
             new Col("foila_guild_ledger", "note", "character varying", true),
-            new Col("foila_guild_ledger", "created_at", "timestamp with time zone", true)
+            new Col("foila_guild_ledger", "created_at", "timestamp with time zone", true),
+
+            new Col("foila_accessory", "uuid", "uuid", true),
+            new Col("foila_accessory", "grp", "character varying", true),
+            new Col("foila_accessory", "slot", "character varying", true),
+            new Col("foila_accessory", "item", "bytea", true),
+            new Col("foila_accessory", "updated_at", "timestamp with time zone", true),
+
+            new Col("foila_material_storage", "uuid", "uuid", true),
+            new Col("foila_material_storage", "grp", "character varying", true),
+            new Col("foila_material_storage", "material", "character varying", true),
+            new Col("foila_material_storage", "amount", "bigint", true),
+            new Col("foila_material_storage", "updated_at", "timestamp with time zone", true),
+
+            new Col("foila_material_log", "id", "bigint", true),
+            new Col("foila_material_log", "uuid", "uuid", true),
+            new Col("foila_material_log", "grp", "character varying", true),
+            new Col("foila_material_log", "material", "character varying", true),
+            new Col("foila_material_log", "delta", "bigint", true),
+            new Col("foila_material_log", "reason", "character varying", true),
+            new Col("foila_material_log", "created_at", "timestamp with time zone", true)
     );
 
     /** 必須存在的唯一鍵（主鍵或唯一約束／唯一索引，欄位集合完全相同即可）。 */
-    static final Map<String, List<Set<String>>> UNIQUE_KEYS = Map.of(
-            "foila_schema_version", List.of(Set.of("version")),
-            "foila_player", List.of(Set.of("uuid", "prog_group")),
-            "foila_player_skill", List.of(Set.of("uuid", "prog_group", "skill_id")),
-            "foila_economy_account", List.of(Set.of("uuid", "currency")),
-            "foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id")),
-            "foila_world_inventory", List.of(Set.of("uuid", "group_id")),
-            "foila_bag", List.of(Set.of("bag_id")),
-            "foila_guild", List.of(Set.of("id"), Set.of("name_key")),
-            "foila_guild_member", List.of(Set.of("uuid")),
-            "foila_guild_rank_perm", List.of(Set.of("guild_id", "rank"))
+    static final Map<String, List<Set<String>>> UNIQUE_KEYS = Map.ofEntries(
+            Map.entry("foila_schema_version", List.of(Set.of("version"))),
+            Map.entry("foila_player", List.of(Set.of("uuid", "prog_group"))),
+            Map.entry("foila_player_skill", List.of(Set.of("uuid", "prog_group", "skill_id"))),
+            Map.entry("foila_economy_account", List.of(Set.of("uuid", "currency"))),
+            Map.entry("foila_economy_ledger", List.of(Set.of("id"), Set.of("tx_id"))),
+            Map.entry("foila_world_inventory", List.of(Set.of("uuid", "group_id"))),
+            Map.entry("foila_bag", List.of(Set.of("bag_id"))),
+            Map.entry("foila_guild", List.of(Set.of("id"), Set.of("name_key"))),
+            Map.entry("foila_guild_member", List.of(Set.of("uuid"))),
+            Map.entry("foila_guild_rank_perm", List.of(Set.of("guild_id", "rank"))),
+            Map.entry("foila_accessory", List.of(Set.of("uuid", "grp", "slot"))),
+            Map.entry("foila_material_storage", List.of(Set.of("uuid", "grp", "material"))),
+            Map.entry("foila_material_log", List.of(Set.of("id")))
     );
 
     private static final String COLUMNS_SQL = """

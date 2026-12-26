@@ -71,6 +71,16 @@ commands:
     description: 技能特效：看全部或只看自己；管理員重新載入、改品質、開關、預覽、看預算
     usage: /foilavfx [all|own|reload|quality <low|medium|high>|on|off|test <技能>|stats]
     permission: foila.use
+  foilaacc:
+    aliases: [facc]
+    description: 飾品欄（RPG 世界）：戴上、卸下飾品；管理員發飾品
+    usage: /foilaacc [give <玩家> <飾品>|list]
+    permission: foila.use
+  foilamat:
+    aliases: [fmat]
+    description: 素材倉庫（RPG 世界，免費）：查看與取出、快速收納、全部收納、兌換；管理員給、扣、查素材
+    usage: /foilamat [quick|exchange|all|give <玩家> <素材> <數量> [群組]|take ...|info <玩家> [群組]]
+    permission: foila.use
 permissions:
   foila.use:
     description: 使用玩家指令
@@ -161,4 +171,10 @@ permissions:
     default: op
   foila.admin.notify:
     description: /foilaadmin notify 全服通知開關
+    default: op
+  foila.admin.accessory:
+    description: /foilaacc give、list（發飾品）
+    default: op
+  foila.admin.materials:
+    description: /foilamat give、take、info（給、扣、查玩家的素材倉庫）
     default: op

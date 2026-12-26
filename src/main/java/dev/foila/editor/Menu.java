@@ -30,13 +30,16 @@ public final class Menu {
     private final Map<Integer, Button> buttons;
     private final Menu parent;
     private final boolean fill;
+    private final java.util.function.BiConsumer<Click, Integer> inventoryClick;
 
-    private Menu(String title, int rows, Map<Integer, Button> buttons, Menu parent, boolean fill) {
+    private Menu(String title, int rows, Map<Integer, Button> buttons, Menu parent, boolean fill,
+                 java.util.function.BiConsumer<Click, Integer> inventoryClick) {
         this.title = title;
         this.rows = rows;
         this.buttons = Map.copyOf(buttons);
         this.parent = parent;
         this.fill = fill;
+        this.inventoryClick = inventoryClick;
     }
 
     public static Builder builder(String title, int rows) {
@@ -53,6 +56,11 @@ public final class Menu {
 
     Button button(int slot) {
         return buttons.get(slot);
+    }
+
+    /** 選單開著時點自己背包的處理（沒有設定時是 null）；第二個參數是玩家背包的格子編號。 */
+    java.util.function.BiConsumer<Click, Integer> inventoryClick() {
+        return inventoryClick;
     }
 
     /** 建立這次開啟用的 Inventory（在玩家的執行緒上呼叫）。 */
@@ -95,6 +103,7 @@ public final class Menu {
         private final Map<Integer, Button> buttons = new HashMap<>();
         private Menu parent;
         private boolean fill = true;
+        private java.util.function.BiConsumer<Click, Integer> inventoryClick;
 
         Builder(String title, int rows) {
             if (rows < 1 || rows > 6) {
@@ -119,6 +128,15 @@ public final class Menu {
         /** 沒有按鈕的格子不要填灰色玻璃。 */
         public Builder noFill() {
             this.fill = false;
+            return this;
+        }
+
+        /**
+         * 選單開著時點玩家自己背包的格子：呼叫 handler（格子編號是 {@code PlayerInventory} 的編號）。
+         * 點擊本身照樣取消，物品不會被拿起來；要搬動物品由 handler 自己處理（在玩家的執行緒上）。
+         */
+        public Builder onInventoryClick(java.util.function.BiConsumer<Click, Integer> handler) {
+            this.inventoryClick = handler;
             return this;
         }
 
@@ -161,7 +179,7 @@ public final class Menu {
             if (!buttons.containsKey(bottom + 8)) {
                 buttons.put(bottom + 8, new Button(Icons::close, c -> c.player().closeInventory()));
             }
-            return new Menu(title, rows, buttons, parent, fill);
+            return new Menu(title, rows, buttons, parent, fill, inventoryClick);
         }
     }
 }
