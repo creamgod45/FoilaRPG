@@ -3,7 +3,7 @@
 # 全部收納：選單裡的漏斗按鈕，或 /foilamat all。
 # 每次存入、取出、兌換都寫一筆 foila_material_log（不會自動刪除）。改完重新啟動生效。
 # 檔案版本，由插件管理，請勿手動修改
-config-version: 1
+config-version: 2
 
 enabled: true
 # 哪些進度群組能用（world-modes.progression）；每個群組各有一份倉庫。預設只有 RPG 世界。
@@ -13,7 +13,11 @@ click-deposit: true
 
 # 分類（倉庫裡可以依分類篩選）：代號: {name, icon}
 categories:
-  mythic: {name: 冒險素材, icon: AMETHYST_CLUSTER}
+  mat_cw:    {name: 冷兵器怪物素材, icon: IRON_NUGGET}
+  token_cw:  {name: 冷兵器榮譽信物, icon: NAME_TAG}
+  mat_exp:   {name: 百魔怪物素材,   icon: PRISMARINE_SHARD}
+  token_exp: {name: 百魔榮譽信物,   icon: HEART_OF_THE_SEA}
+  mythic: {name: 其他冒險素材, icon: AMETHYST_CLUSTER}
   mob:    {name: 怪物掉落, icon: ROTTEN_FLESH}
   ore:    {name: 礦物,     icon: IRON_INGOT}
   plant:  {name: 植物,     icon: WHEAT}
@@ -53,10 +57,326 @@ items:
   "vanilla:BAMBOO": plant
   "vanilla:KELP": plant
   "vanilla:CACTUS": plant
-  # "mythic:Wolf_Fang": {category: mythic, name: 狼牙}
+  # MythicMobs 怪物素材與信物（冷兵器 50 種怪物、百魔擴充 100 種怪物，跟兌換表一起產生；註解是物品名稱）
+  # 荒野赤刃軍團
+  "mythic:MAT_CrimsonSwordsman": mat_cw   # 赤刃鐵屑
+  "mythic:TOKEN_CrimsonSwordsman": token_cw   # 赤刃軍團銅章
+  "mythic:MAT_CrossbladeDuelist": mat_cw   # 銳利劍刃碎片
+  "mythic:TOKEN_CrossbladeDuelist": token_cw   # 決鬥者榮譽銘牌
+  "mythic:MAT_WanderingRonin": mat_cw   # 浪人磨刀石
+  "mythic:TOKEN_WanderingRonin": token_cw   # 浪人劍道印信
+  "mythic:MAT_GreatswordBrute": mat_cw   # 厚重鍛鐵塊
+  "mythic:TOKEN_GreatswordBrute": token_cw   # 蠻兵戰勳徽記
+  "mythic:MAT_TempestBlademaster": mat_cw   # 風切刃羽
+  "mythic:TOKEN_TempestBlademaster": token_cw   # 疾風劍團信物
+  "mythic:MAT_AzureSwordAdept": mat_cw   # 青雲劍氣結晶
+  "mythic:TOKEN_AzureSwordAdept": token_cw   # 青雲劍派玉佩
+  "mythic:MAT_BloodreaverCaptain": mat_cw   # 凝血魔晶
+  "mythic:TOKEN_BloodreaverCaptain": token_cw   # 血刃隊長猩紅印
+  "mythic:MAT_DragonfangChampion": mat_cw   # 龍牙劍骨
+  "mythic:TOKEN_DragonfangChampion": token_cw   # 龍牙劍豪金印
+  "mythic:MAT_PhantomBladeWarden": mat_cw   # 幻影劍魂碎片
+  "mythic:TOKEN_PhantomBladeWarden": token_cw   # 幻影劍陣核心
+  "mythic:MAT_CrimsonSwordEmperor": mat_cw   # 修羅劍皇精鋼
+  "mythic:TOKEN_CrimsonSwordEmperor": token_cw   # 赤刃劍皇玉璽
+  # 暗影劇毒兄弟會
+  "mythic:MAT_VenomKnifeRogue": mat_cw   # 濃縮毒液囊
+  "mythic:TOKEN_VenomKnifeRogue": token_cw   # 毒刃幫暗紋
+  "mythic:MAT_ShadowStalker": mat_cw   # 暗影殘灰
+  "mythic:TOKEN_ShadowStalker": token_cw   # 潛行者黑羽令
+  "mythic:MAT_HamstringCutthroat": mat_cw   # 染血鋸齒鋼片
+  "mythic:TOKEN_HamstringCutthroat": token_cw   # 斷筋刺客血契
+  "mythic:MAT_SmokebombNinja": mat_cw   # 忍術黑煙粉
+  "mythic:TOKEN_SmokebombNinja": token_cw   # 霧隱忍村捲軸
+  "mythic:MAT_ToxicDancer": mat_cw   # 劇毒翡翠晶粉
+  "mythic:TOKEN_ToxicDancer": token_cw   # 毒舞者劇毒聖杯
+  "mythic:MAT_CursedKunaiMaster": mat_cw   # 詛咒影布
+  "mythic:TOKEN_CursedKunaiMaster": token_cw   # 暗殺堂咒印
+  "mythic:MAT_CrimsonRipper": mat_cw   # 猩紅利爪鋼片
+  "mythic:TOKEN_CrimsonRipper": token_cw   # 猩紅撕裂者血徽
+  "mythic:MAT_PlagueAlchemistAssassin": mat_cw   # 瘴氣毒核
+  "mythic:TOKEN_PlagueAlchemistAssassin": token_cw   # 毒師公會毒戒
+  "mythic:MAT_NightmareExecutioner": mat_cw   # 夢魘暗影結晶
+  "mythic:TOKEN_NightmareExecutioner": token_cw   # 夢魘刺客死神令
+  "mythic:MAT_VenomShadowLord": mat_cw   # 夜魘毒皇心核
+  "mythic:TOKEN_VenomShadowLord": token_cw   # 暗影教主劇毒聖印
+  # 鋼鐵要塞禁衛
+  "mythic:MAT_FortressSpearman": mat_cw   # 精鋼槍尖
+  "mythic:TOKEN_FortressSpearman": token_cw   # 要塞槍兵鐵牌
+  "mythic:MAT_ShieldwallGuard": mat_cw   # 強化盾牌鉚釘
+  "mythic:TOKEN_ShieldwallGuard": token_cw   # 重盾禁衛銅盾章
+  "mythic:MAT_HalberdSentinel": mat_cw   # 戰戟鍍金刃片
+  "mythic:TOKEN_HalberdSentinel": token_cw   # 禁衛軍金戟令
+  "mythic:MAT_IronCrusher": mat_cw   # 重錘鍛鋼核心
+  "mythic:TOKEN_IronCrusher": token_cw   # 破甲軍團鐵錘章
+  "mythic:MAT_SpearPhalanxCaptain": mat_cw   # 銀槍秘銀髓
+  "mythic:TOKEN_SpearPhalanxCaptain": token_cw   # 槍陣統領銀槍徽
+  "mythic:MAT_HookHalberdWarden": mat_cw   # 勾魂鐵鎖殘鏈
+  "mythic:TOKEN_HookHalberdWarden": token_cw   # 典獄長鐵鑰信物
+  "mythic:MAT_FortressBastionKnight": mat_cw   # 堡壘精鋼錠
+  "mythic:TOKEN_FortressBastionKnight": token_cw   # 鋼鐵騎士誓約章
+  "mythic:MAT_DragonLancerGeneral": mat_cw   # 龍槍鑽石鋒刃
+  "mythic:TOKEN_DragonLancerGeneral": token_cw   # 龍槍將軍虎符
+  "mythic:MAT_EarthshakerColossus": mat_cw   # 泰坦地脈核心
+  "mythic:TOKEN_EarthshakerColossus": token_cw   # 巨像震地印璽
+  "mythic:MAT_TitanFortressOverlord": mat_cw   # 泰坦神鑄合金
+  "mythic:TOKEN_TitanFortressOverlord": token_cw   # 鋼鐵要塞統帥金璽
+  # 煉獄熔岩霸主
+  "mythic:MAT_InfernoAxeman": mat_cw   # 煉獄焦金碎片
+  "mythic:TOKEN_InfernoAxeman": token_cw   # 豬靈戰團金印
+  "mythic:MAT_TomahawkRaider": mat_cw   # 熔火飛斧殘片
+  "mythic:TOKEN_TomahawkRaider": token_cw   # 劫掠者熔金徽
+  "mythic:MAT_MagmaHammerGuard": mat_cw   # 熔岩裂核
+  "mythic:TOKEN_MagmaHammerGuard": token_cw   # 熔岩錘衛火印
+  "mythic:MAT_AshbladeExecutioner": mat_cw   # 黑曜斷頭鋼片
+  "mythic:TOKEN_AshbladeExecutioner": token_cw   # 劊子手死刑令
+  "mythic:MAT_WarCryBerserker": mat_cw   # 狂戰士烈焰骨
+  "mythic:TOKEN_WarCryBerserker": token_cw   # 戰吼統領號角
+  "mythic:MAT_EarthsplitterWarlord": mat_cw   # 地殼炎鐵殘礦
+  "mythic:TOKEN_EarthsplitterWarlord": token_cw   # 裂地斧將熔岩璽
+  "mythic:MAT_MeteorHammerTitan": mat_cw   # 流星隕石碎片
+  "mythic:TOKEN_MeteorHammerTitan": token_cw   # 流星戰將火核
+  "mythic:MAT_CrimsonHellbladeGeneral": mat_cw   # 煉獄血刃魔鋼
+  "mythic:TOKEN_CrimsonHellbladeGeneral": token_cw   # 煉獄血將顱徽
+  "mythic:MAT_InfernalExecutionerLord": mat_cw   # 焦土處刑炎晶
+  "mythic:TOKEN_InfernalExecutionerLord": token_cw   # 處刑斧王炙熱印
+  "mythic:MAT_HellfireWarEmperor": mat_cw   # 焚天炎皇神炎錠
+  "mythic:TOKEN_HellfireWarEmperor": token_cw   # 煉獄炎皇焚天璽
+  # 終界冥淵收割者
+  "mythic:MAT_VoidBladeStalker": mat_cw   # 虛空劍氣珠
+  "mythic:TOKEN_VoidBladeStalker": token_cw   # 虛空劍衛秘印
+  "mythic:MAT_AbyssScytheAcolyte": mat_cw   # 冥淵靈魂灰燼
+  "mythic:TOKEN_AbyssScytheAcolyte": token_cw   # 冥淵行者魂燈
+  "mythic:MAT_StormSpearKnight": mat_cw   # 聚雷精銅錠
+  "mythic:TOKEN_StormSpearKnight": token_cw   # 雷霆騎士電徽
+  "mythic:MAT_GravityRiftWarden": mat_cw   # 裂隙風核
+  "mythic:TOKEN_GravityRiftWarden": token_cw   # 重力衛士風印
+  "mythic:MAT_VoidPhantomBlade": mat_cw   # 虛空幻劍晶核
+  "mythic:TOKEN_VoidPhantomBlade": token_cw   # 虛空幻劍統領章
+  "mythic:MAT_ThunderHalberdCaptain": mat_cw   # 雷霆紫晶髓
+  "mythic:TOKEN_ThunderHalberdCaptain": token_cw   # 雷霆統領天雷符
+  "mythic:MAT_AbyssalVortexKnight": mat_cw   # 深淵壓縮黑曜
+  "mythic:TOKEN_AbyssalVortexKnight": token_cw   # 深淵騎士重力印
+  "mythic:MAT_SoulReaperArchon": mat_cw   # 死神收魂結晶
+  "mythic:TOKEN_SoulReaperArchon": token_cw   # 死神執政官冥印
+  "mythic:MAT_StormGodValkyrie": mat_cw   # 天雷神鐵碎片
+  "mythic:TOKEN_StormGodValkyrie": token_cw   # 天雷戰神聖徽
+  "mythic:MAT_AbyssalBladeOverlord": mat_cw   # 無極冥淵神魂鋼
+  "mythic:TOKEN_AbyssalBladeOverlord": token_cw   # 冥淵劍神無極天璽
+  # 極地霜刃部落
+  "mythic:EXP_MAT_FrostBladeScout": mat_exp   # 寒霜碎晶
+  "mythic:EXP_TOKEN_FrostBladeScout": token_exp   # 霜刃部落冰章
+  "mythic:EXP_MAT_GlacierSpearman": mat_exp   # 冰河槍尖
+  "mythic:EXP_TOKEN_GlacierSpearman": token_exp   # 冰河衛隊徽記
+  "mythic:EXP_MAT_SnowfieldAxeman": mat_exp   # 凍鐵斧片
+  "mythic:EXP_TOKEN_SnowfieldAxeman": token_exp   # 雪原戰斧令
+  "mythic:EXP_MAT_RimeShieldGuard": mat_exp   # 霧凇寒鐵
+  "mythic:EXP_TOKEN_RimeShieldGuard": token_exp   # 重盾寒冰印
+  "mythic:EXP_MAT_PermafrostCaptain": mat_exp   # 永凍玄冰
+  "mythic:EXP_TOKEN_PermafrostCaptain": token_exp   # 永凍統領寒印
+  "mythic:EXP_MAT_AvalancheCrusher": mat_exp   # 雪崩冰核
+  "mythic:EXP_TOKEN_AvalancheCrusher": token_exp   # 雪崩重錘徽
+  "mythic:EXP_MAT_IcefangDuelist": mat_exp   # 冰牙寒骨
+  "mythic:EXP_TOKEN_IcefangDuelist": token_exp   # 冰牙雙刃章
+  "mythic:EXP_MAT_FrostbiteWarden": mat_exp   # 極寒精粹
+  "mythic:EXP_TOKEN_FrostbiteWarden": token_exp   # 極寒典獄冰印
+  "mythic:EXP_MAT_GlacialTitanGolem": mat_exp   # 冰川核心
+  "mythic:EXP_TOKEN_GlacialTitanGolem": token_exp   # 冰川巨像冰璽
+  "mythic:EXP_MAT_WinterSwordEmperor": mat_exp   # 凜冬神冰錠
+  "mythic:EXP_TOKEN_WinterSwordEmperor": token_exp   # 極霜劍帝冰璽
+  # 熾沙古墓帝國
+  "mythic:EXP_MAT_DuneScimitarBandit": mat_exp   # 熾沙金粉
+  "mythic:EXP_TOKEN_DuneScimitarBandit": token_exp   # 沙匪彎刀章
+  "mythic:EXP_MAT_TombSpearMummy": mat_exp   # 古墓繃帶灰
+  "mythic:EXP_TOKEN_TombSpearMummy": token_exp   # 古墓槍衛符
+  "mythic:EXP_MAT_ScorpionDaggerRogue": mat_exp   # 毒蠍毒針
+  "mythic:EXP_TOKEN_ScorpionDaggerRogue": token_exp   # 毒蠍刺客印
+  "mythic:EXP_MAT_SandstoneAxeman": mat_exp   # 砂岩鋼片
+  "mythic:EXP_TOKEN_SandstoneAxeman": token_exp   # 砂岩守衛章
+  "mythic:EXP_MAT_MirageBladeCaptain": mat_exp   # 蜃樓金晶
+  "mythic:EXP_TOKEN_MirageBladeCaptain": token_exp   # 蜃樓劍團徽
+  "mythic:EXP_MAT_AnubisHalberdGuard": mat_exp   # 胡狼神金錠
+  "mythic:EXP_TOKEN_AnubisHalberdGuard": token_exp   # 胡狼神殿印
+  "mythic:EXP_MAT_SunbladeTemplar": mat_exp   # 烈日金砂
+  "mythic:EXP_TOKEN_SunbladeTemplar": token_exp   # 太陽聖殿徽
+  "mythic:EXP_MAT_SphinxHammerWarden": mat_exp   # 神殿聖石
+  "mythic:EXP_TOKEN_SphinxHammerWarden": token_exp   # 獅身守衛金璽
+  "mythic:EXP_MAT_GoldenPharaohGuard": mat_exp   # 法老神金
+  "mythic:EXP_TOKEN_GoldenPharaohGuard": token_exp   # 黃金禁衛王印
+  "mythic:EXP_MAT_DesertPharaohRamesses": mat_exp   # 法老永生神金
+  "mythic:EXP_TOKEN_DesertPharaohRamesses": token_exp   # 熾沙帝國王璽
+  # 深海沉淪艦隊
+  "mythic:EXP_MAT_TidalDeckhand": mat_exp   # 海鹽鏽鐵
+  "mythic:EXP_TOKEN_TidalDeckhand": token_exp   # 沉淪艦隊銅錨
+  "mythic:EXP_MAT_CoralTridentGuard": mat_exp   # 珊瑚海晶
+  "mythic:EXP_TOKEN_CoralTridentGuard": token_exp   # 珊瑚衛兵貝印
+  "mythic:EXP_MAT_BarnacleShielder": mat_exp   # 藤壺厚殼
+  "mythic:EXP_TOKEN_BarnacleShielder": token_exp   # 船盾鐵徽
+  "mythic:EXP_MAT_DeepseaHarpooner": mat_exp   # 鯨骨鋼尖
+  "mythic:EXP_TOKEN_DeepseaHarpooner": token_exp   # 捕鯨隊徽記
+  "mythic:EXP_MAT_KrakenAnchorBrute": mat_exp   # 海淵黑鐵
+  "mythic:EXP_TOKEN_KrakenAnchorBrute": token_exp   # 重錨統領海印
+  "mythic:EXP_MAT_MaelstromLancer": mat_exp   # 漩渦水核
+  "mythic:EXP_TOKEN_MaelstromLancer": token_exp   # 漩渦槍隊貝璽
+  "mythic:EXP_MAT_GhostQuartermaster": mat_exp   # 幽靈船木屑
+  "mythic:EXP_TOKEN_GhostQuartermaster": token_exp   # 大副羅盤信物
+  "mythic:EXP_MAT_AbyssalCorsairLord": mat_exp   # 深海秘銀
+  "mythic:EXP_TOKEN_AbyssalCorsairLord": token_exp   # 海盜船長金錨
+  "mythic:EXP_MAT_SunkenColossus": mat_exp   # 鎮海玄鐵
+  "mythic:EXP_TOKEN_SunkenColossus": token_exp   # 海像核心印
+  "mythic:EXP_MAT_AbyssAdmiralLeviathan": mat_exp   # 海皇深淵精鋼
+  "mythic:EXP_TOKEN_AbyssAdmiralLeviathan": token_exp   # 深海提督海皇璽
+  # 翡翠荊棘林衛
+  "mythic:EXP_MAT_BrambleScout": mat_exp   # 荊棘毒刺
+  "mythic:EXP_TOKEN_BrambleScout": token_exp   # 林衛木葉章
+  "mythic:EXP_MAT_MossbladeRanger": mat_exp   # 青苔靈石
+  "mythic:EXP_TOKEN_MossbladeRanger": token_exp   # 遊俠翠羽令
+  "mythic:EXP_MAT_VenomSporeStalker": mat_exp   # 劇毒孢囊
+  "mythic:EXP_TOKEN_VenomSporeStalker": token_exp   # 毒孢暗紋
+  "mythic:EXP_MAT_BarkAxeGuardian": mat_exp   # 古木鐵芯
+  "mythic:EXP_TOKEN_BarkAxeGuardian": token_exp   # 古樹衛士章
+  "mythic:EXP_MAT_BriarWhipCaptain": mat_exp   # 毒藤精華
+  "mythic:EXP_TOKEN_BriarWhipCaptain": token_exp   # 毒藤統領翠印
+  "mythic:EXP_MAT_EmeraldBladeWarden": mat_exp   # 翡翠原晶
+  "mythic:EXP_TOKEN_EmeraldBladeWarden": token_exp   # 翡翠聖林徽
+  "mythic:EXP_MAT_FungalHammerBrute": mat_exp   # 劇毒菇核
+  "mythic:EXP_TOKEN_FungalHammerBrute": token_exp   # 毒菇戰團印
+  "mythic:EXP_MAT_SylvanVenomQueen": mat_exp   # 女皇毒晶
+  "mythic:EXP_TOKEN_SylvanVenomQueen": token_exp   # 荊棘女皇翠璽
+  "mythic:EXP_MAT_AncientTreantGolem": mat_exp   # 世界樹心木
+  "mythic:EXP_TOKEN_AncientTreantGolem": token_exp   # 古樹神像木璽
+  "mythic:EXP_MAT_EmeraldForestKing": mat_exp   # 森靈翡翠神木
+  "mythic:EXP_TOKEN_EmeraldForestKing": token_exp   # 翡翠古樹王璽
+  # 矮人熔爐軍團
+  "mythic:EXP_MAT_ForgeIronFootman": mat_exp   # 精煉矮人鐵
+  "mythic:EXP_TOKEN_ForgeIronFootman": token_exp   # 熔爐步兵鐵牌
+  "mythic:EXP_MAT_BlackironAxeman": mat_exp   # 黑鐵原礦
+  "mythic:EXP_TOKEN_BlackironAxeman": token_exp   # 黑鐵斧手徽
+  "mythic:EXP_MAT_RunicShieldBearer": mat_exp   # 符文銅錠
+  "mythic:EXP_TOKEN_RunicShieldBearer": token_exp   # 鋼盾符文印
+  "mythic:EXP_MAT_CinderHammerSmith": mat_exp   # 餘燼火鋼
+  "mythic:EXP_TOKEN_CinderHammerSmith": token_exp   # 鍛造工會火章
+  "mythic:EXP_MAT_AnvilCrusherCaptain": mat_exp   # 鐵砧神鋼
+  "mythic:EXP_TOKEN_AnvilCrusherCaptain": token_exp   # 碎甲統領金砧
+  "mythic:EXP_MAT_RuneforgeHalberdier": mat_exp   # 熔戟符石
+  "mythic:EXP_TOKEN_RuneforgeHalberdier": token_exp   # 熔戟統領銅印
+  "mythic:EXP_MAT_SteamGolemOperator": mat_exp   # 蒸汽齒輪核
+  "mythic:EXP_TOKEN_SteamGolemOperator": token_exp   # 蒸汽騎士徽章
+  "mythic:EXP_MAT_MasterBlacksmithBoss": mat_exp   # 大師秘銀錠
+  "mythic:EXP_TOKEN_MasterBlacksmithBoss": token_exp   # 鍛造大師金印
+  "mythic:EXP_MAT_RunicForgeAutomaton": mat_exp   # 魔像熔爐核
+  "mythic:EXP_TOKEN_RunicForgeAutomaton": token_exp   # 熔爐魔像核心
+  "mythic:EXP_MAT_DwarvenForgeEmperor": mat_exp   # 索林神鑄秘鋼
+  "mythic:EXP_TOKEN_DwarvenForgeEmperor": token_exp   # 矮人王國金璽
+  # 亡靈墓穴軍團
+  "mythic:EXP_MAT_CryptBoneSwordsman": mat_exp   # 墓穴白骨
+  "mythic:EXP_TOKEN_CryptBoneSwordsman": token_exp   # 墓穴軍團骨章
+  "mythic:EXP_MAT_GhoulTwinblade": mat_exp   # 腐蝕利爪
+  "mythic:EXP_TOKEN_GhoulTwinblade": token_exp   # 屍鬼暗骨牌
+  "mythic:EXP_MAT_GraveyardExecutioner": mat_exp   # 鏽蝕斷刃
+  "mythic:EXP_TOKEN_GraveyardExecutioner": token_exp   # 劊子手黑印
+  "mythic:EXP_MAT_WightLancer": mat_exp   # 屍妖寒骨
+  "mythic:EXP_TOKEN_WightLancer": token_exp   # 亡靈槍衛令
+  "mythic:EXP_MAT_DeathKnightCaptain": mat_exp   # 死騎符文鐵
+  "mythic:EXP_TOKEN_DeathKnightCaptain": token_exp   # 死騎黑金徽
+  "mythic:EXP_MAT_PlagueMaceWarden": mat_exp   # 瘟疫黑髓
+  "mythic:EXP_TOKEN_PlagueMaceWarden": token_exp   # 瘟疫軍團印
+  "mythic:EXP_MAT_BoneBarrageGeneral": mat_exp   # 精煉骨鋼
+  "mythic:EXP_TOKEN_BoneBarrageGeneral": token_exp   # 白骨統領骨璽
+  "mythic:EXP_MAT_CryptLichKnight": mat_exp   # 巫妖魂鋼
+  "mythic:EXP_TOKEN_CryptLichKnight": token_exp   # 巫妖騎士冥印
+  "mythic:EXP_MAT_BoneColossusReaper": mat_exp   # 巨像冥骨
+  "mythic:EXP_TOKEN_BoneColossusReaper": token_exp   # 骸骨收割者璽
+  "mythic:EXP_MAT_UndeadKingArthas": mat_exp   # 哀傷神魂錠
+  "mythic:EXP_TOKEN_UndeadKingArthas": token_exp   # 亡靈帝國冥璽
+  # 血族猩紅貴族
+  "mythic:EXP_MAT_BloodThrallFencer": mat_exp   # 凝血碎晶
+  "mythic:EXP_TOKEN_BloodThrallFencer": token_exp   # 血族僕從章
+  "mythic:EXP_MAT_NightwingAssassin": mat_exp   # 夜翼血膜
+  "mythic:EXP_TOKEN_NightwingAssassin": token_exp   # 夜翼血紋
+  "mythic:EXP_MAT_CrimsonHalberdier": mat_exp   # 血鋼碎片
+  "mythic:EXP_TOKEN_CrimsonHalberdier": token_exp   # 紅堡戟衛徽
+  "mythic:EXP_MAT_SanguineMaceGuard": mat_exp   # 赤血精鐵
+  "mythic:EXP_TOKEN_SanguineMaceGuard": token_exp   # 血錘衛士章
+  "mythic:EXP_MAT_BloodKnightCaptain": mat_exp   # 血騎魔晶
+  "mythic:EXP_TOKEN_BloodKnightCaptain": token_exp   # 鮮血騎士勳章
+  "mythic:EXP_MAT_CrimsonCountess": mat_exp   # 赤月血淚
+  "mythic:EXP_TOKEN_CrimsonCountess": token_exp   # 赤月貴族戒
+  "mythic:EXP_MAT_SanguineExecutioner": mat_exp   # 血獄黑鋼
+  "mythic:EXP_TOKEN_SanguineExecutioner": token_exp   # 血獄處刑印
+  "mythic:EXP_MAT_BloodmoonDuke": mat_exp   # 大公血鑽
+  "mythic:EXP_TOKEN_BloodmoonDuke": token_exp   # 血月大公金印
+  "mythic:EXP_MAT_CrimsonArchvampire": mat_exp   # 親王魔血核
+  "mythic:EXP_TOKEN_CrimsonArchvampire": token_exp   # 血族親王王冠
+  "mythic:EXP_MAT_VampireProgenitorDracula": mat_exp   # 始祖真血精鋼
+  "mythic:EXP_TOKEN_VampireProgenitorDracula": token_exp   # 血族始祖猩紅璽
+  # 蒼穹聖殿武神
+  "mythic:EXP_MAT_SkyTemplarScout": mat_exp   # 聖殿銀羽
+  "mythic:EXP_TOKEN_SkyTemplarScout": token_exp   # 聖殿騎士銀章
+  "mythic:EXP_MAT_WindSpearAcolyte": mat_exp   # 疾風精銅
+  "mythic:EXP_TOKEN_WindSpearAcolyte": token_exp   # 疾風槍衛徽
+  "mythic:EXP_MAT_StormJudicator": mat_exp   # 聚雷晶石
+  "mythic:EXP_TOKEN_StormJudicator": token_exp   # 審判官電章
+  "mythic:EXP_MAT_AetherShieldKnight": mat_exp   # 聖銀錠
+  "mythic:EXP_TOKEN_AetherShieldKnight": token_exp   # 天界銀盾印
+  "mythic:EXP_MAT_GaleLancerCaptain": mat_exp   # 破風羽晶
+  "mythic:EXP_TOKEN_GaleLancerCaptain": token_exp   # 聖槍統領金羽
+  "mythic:EXP_MAT_RadiantBladeCaptain": mat_exp   # 聖光水晶
+  "mythic:EXP_TOKEN_RadiantBladeCaptain": token_exp   # 聖光劍團印
+  "mythic:EXP_MAT_TempestBreezeKnight": mat_exp   # 狂風神核
+  "mythic:EXP_TOKEN_TempestBreezeKnight": token_exp   # 裂空風徽
+  "mythic:EXP_MAT_ThunderArchonBoss": mat_exp   # 天雷神晶
+  "mythic:EXP_TOKEN_ThunderArchonBoss": token_exp   # 審判主教聖印
+  "mythic:EXP_MAT_SeraphimWarlord": mat_exp   # 熾天使聖鋼
+  "mythic:EXP_TOKEN_SeraphimWarlord": token_exp   # 熾天使金翼徽
+  "mythic:EXP_MAT_SkyValkyrieQueen": mat_exp   # 蒼穹武神天鋼
+  "mythic:EXP_TOKEN_SkyValkyrieQueen": token_exp   # 蒼穹聖殿神璽
+  # 煉獄黑曜軍團
+  "mythic:EXP_MAT_ObsidianSwordsman": mat_exp   # 黑曜刃片
+  "mythic:EXP_TOKEN_ObsidianSwordsman": token_exp   # 黑曜軍團火章
+  "mythic:EXP_MAT_BlazeHalberdier": mat_exp   # 烈焰金片
+  "mythic:EXP_TOKEN_BlazeHalberdier": token_exp   # 烈焰戟兵印
+  "mythic:EXP_MAT_MagmaHammerGuard2": mat_exp   # 岩漿鐵核
+  "mythic:EXP_TOKEN_MagmaHammerGuard2": token_exp   # 岩漿衛士章
+  "mythic:EXP_MAT_WitherFlameAssassin": mat_exp   # 凋零餘燼
+  "mythic:EXP_TOKEN_WitherFlameAssassin": token_exp   # 炎刺黑印
+  "mythic:EXP_MAT_ScorchedKnightCaptain": mat_exp   # 焦炎精鋼
+  "mythic:EXP_TOKEN_ScorchedKnightCaptain": token_exp   # 焦炎騎士金印
+  "mythic:EXP_MAT_BrimstoneAxeCaptain": mat_exp   # 硫磺炎塊
+  "mythic:EXP_TOKEN_BrimstoneAxeCaptain": token_exp   # 硫磺斧團徽
+  "mythic:EXP_MAT_BasaltShieldWarden": mat_exp   # 玄武神鐵
+  "mythic:EXP_TOKEN_BasaltShieldWarden": token_exp   # 玄武盾衛璽
+  "mythic:EXP_MAT_InfernalBladeGeneral": mat_exp   # 魔焰黑鋼
+  "mythic:EXP_TOKEN_InfernalBladeGeneral": token_exp   # 煉獄大將炎印
+  "mythic:EXP_MAT_VolcanicTitanLord": mat_exp   # 火山熔核
+  "mythic:EXP_TOKEN_VolcanicTitanLord": token_exp   # 火山巨霸熔璽
+  "mythic:EXP_MAT_ObsidianEmperorBaal": mat_exp   # 巴爾黑曜神鋼
+  "mythic:EXP_TOKEN_ObsidianEmperorBaal": token_exp   # 黑曜炎帝魔璽
+  # 星界虛空議會
+  "mythic:EXP_MAT_StarlightFencer": mat_exp   # 星辰碎晶
+  "mythic:EXP_TOKEN_StarlightFencer": token_exp   # 星界議會星章
+  "mythic:EXP_MAT_VoidTwinScythe": mat_exp   # 虛空鐮片
+  "mythic:EXP_TOKEN_VoidTwinScythe": token_exp   # 雙鐮行者印
+  "mythic:EXP_MAT_RiftSpearSentinel": mat_exp   # 裂隙星鐵
+  "mythic:EXP_TOKEN_RiftSpearSentinel": token_exp   # 裂隙槍衛徽
+  "mythic:EXP_MAT_GravityMaceAcolyte": mat_exp   # 重力星核
+  "mythic:EXP_TOKEN_GravityMaceAcolyte": token_exp   # 重力衛士印
+  "mythic:EXP_MAT_AstralBladeCaptain": mat_exp   # 星穹晶鋼
+  "mythic:EXP_TOKEN_AstralBladeCaptain": token_exp   # 星穹劍團徽
+  "mythic:EXP_MAT_EclipseLancerCaptain": mat_exp   # 暗蝕紫鋼
+  "mythic:EXP_TOKEN_EclipseLancerCaptain": token_exp   # 暗蝕統領星印
+  "mythic:EXP_MAT_CosmosWardenKnight": mat_exp   # 審判星鐵
+  "mythic:EXP_TOKEN_CosmosWardenKnight": token_exp   # 星界審判印
+  "mythic:EXP_MAT_DarkstarArchon": mat_exp   # 暗星神核
+  "mythic:EXP_TOKEN_DarkstarArchon": token_exp   # 暗星執政官璽
+  "mythic:EXP_MAT_NebulaReaperLord": mat_exp   # 星雲神魂鋼
+  "mythic:EXP_TOKEN_NebulaReaperLord": token_exp   # 星雲死神冥璽
+  "mythic:EXP_MAT_VoidCosmosGodCthulhu": mat_exp   # 虛空神源神鋼
+  "mythic:EXP_TOKEN_VoidCosmosGodCthulhu": token_exp   # 星界虛空神天璽
 
-# 自動認得的 MythicMobs 素材：MythicMobs 物品設定的 Group 在 groups 裡，或內部名稱符合 patterns（* 任意多個字、? 一個字）
+# 自動認得的 MythicMobs 素材：MythicMobs 物品設定的 Group 在 groups 裡，或內部名稱符合 patterns（* 任意多個字、? 一個字）。
+# 上面沒列到、之後新加的怪物素材（MAT_、TOKEN_、EXP_MAT_、EXP_TOKEN_ 開頭）也會收，放在「其他冒險素材」。
 mythic-auto:
   groups: [Materials, Material, 素材]
-  patterns: []
+  patterns: ["MAT_*", "TOKEN_*", "EXP_MAT_*", "EXP_TOKEN_*"]
   category: mythic

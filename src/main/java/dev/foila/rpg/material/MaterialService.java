@@ -356,6 +356,20 @@ public final class MaterialService {
         }
     }
 
+    /** 兌換項目的名稱（設定的 name，不然用換到的物品名稱）。 */
+    public String resultName(ExchangeSettings.Recipe r) {
+        if (!r.name().isBlank()) {
+            return r.name();
+        }
+        return resultSample(r).map(it -> {
+            org.bukkit.inventory.meta.ItemMeta m = it.getItemMeta();
+            Component c = m != null && m.hasDisplayName() && m.displayName() != null ? m.displayName()
+                    : Component.translatable(it.getType().translationKey());
+            return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c)
+                    .replaceAll("[&§][0-9a-fk-orA-FK-ORxX]", "");
+        }).orElse(r.result().key());
+    }
+
     /** 兌換不行的原因；可以兌換時 empty。 */
     public Optional<String> blocked(Player p, ExchangeSettings.Recipe r) {
         if (!usable(p)) {
@@ -421,7 +435,7 @@ public final class MaterialService {
                 }
                 return all;
             }, "exchange-refund:" + r.id(), items -> {
-                p.sendMessage(Component.text("兌換成功：" + (r.name().isBlank() ? r.result().key() : r.name())
+                p.sendMessage(Component.text("兌換成功：" + resultName(r)
                         + (n > 1 ? " ×" + n + " 次" : ""), NamedTextColor.GREEN));
                 log.info(p.getName() + " 兌換 " + r.id() + " ×" + n + "（群組 " + grp + "）");
             }, after);

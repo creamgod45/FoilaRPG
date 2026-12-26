@@ -581,6 +581,7 @@ public final class FoilaRPG extends JavaPlugin {
                                               dev.foila.rpg.menu.CharacterMenu characterMenu,
                                               dev.foila.rpg.gear.EquipmentService equipment) {
         for (String f : List.of("accessories.yml", "materials.yml", "exchange.yml")) {
+            replaceOutdatedDefault(f);
             saveResourceIfMissing(f);
         }
         java.util.function.Predicate<String> validItem = m -> {
@@ -1029,6 +1030,36 @@ public final class FoilaRPG extends JavaPlugin {
         VaultEconomyProvider provider = new VaultEconomyProvider(economy, e.defaultCurrencyDef());
         getServer().getServicesManager().register(Economy.class, provider, this, e.vaultPriority());
         getLogger().info("已向 Vault 註冊經濟提供者，優先級 " + e.vaultPriority());
+    }
+
+    /**
+     * 檔案的 config-version 比插件內建的舊（例如 build 79 放出的 materials.yml v1）：整份改名備份成
+     * {@code <檔名>.v<舊版>-<時間>.bak}，再放出新的預設檔。用在內容整份由插件產生、還沒有逐版遷移的設定檔。
+     */
+    private void replaceOutdatedDefault(String name) {
+        File f = new File(getDataFolder(), name);
+        if (!f.exists()) {
+            return;
+        }
+        try (java.io.InputStream in = getResource(name)) {
+            if (in == null) {
+                return;
+            }
+            int bundled = YamlConfiguration.loadConfiguration(
+                    new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)).getInt("config-version", 1);
+            int current = YamlConfiguration.loadConfiguration(f).getInt("config-version", 1);
+            if (current >= bundled) {
+                return;
+            }
+            String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+            File bak = new File(getDataFolder(), name + ".v" + current + "-" + stamp + ".bak");
+            java.nio.file.Files.move(f.toPath(), bak.toPath());
+            saveResource(name, false);
+            getLogger().warning(name + " v" + current + " 換成新的預設 v" + bundled + "，舊檔備份為 " + bak.getName()
+                    + "（有自己改過的地方請從備份搬回來）");
+        } catch (java.io.IOException | RuntimeException ex) {
+            getLogger().warning(name + " 更新預設檔失敗，沿用舊檔：" + ex);
+        }
     }
 
     private void saveResourceIfMissing(String name) {

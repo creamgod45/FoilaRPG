@@ -38,7 +38,7 @@ class ItemRefTest {
     @Test
     void affordableUsesTheScarcestMaterial() {
         ExchangeSettings.Recipe r = new ExchangeSettings.Recipe("x", ItemRef.parse("mythic:Sword"), 1, "", 0, "",
-                Map.of("mythic:A", 10L, "vanilla:B", 3L), false, 10, List.of());
+                Map.of("mythic:A", 10L, "vanilla:B", 3L), false, 10, List.of(), "");
         Assertions.assertEquals(2, r.affordable(Map.of("mythic:A", 25L, "vanilla:B", 100L), 10));
         Assertions.assertEquals(0, r.affordable(Map.of("mythic:A", 25L), 10));
         Assertions.assertEquals(3, r.affordable(Map.of("mythic:A", 1000L, "vanilla:B", 1000L), 3));

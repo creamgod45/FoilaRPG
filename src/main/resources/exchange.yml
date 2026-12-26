@@ -1,10 +1,11 @@
 # 素材兌換（/foilamat exchange，素材倉庫與快速收納裡也有按鈕）：用素材倉庫裡的素材換物品，不用錢。
 # 先在資料庫扣素材，成功才給物品；給不出去（換了世界、MythicMobs 沒有這個物品）就把素材退回倉庫。改完重新啟動生效。
 # 檔案版本，由插件管理，請勿手動修改
-config-version: 1
+config-version: 2
 
 enabled: true
 
+# 分類：先選分類再看項目（不寫 categories 就全部列在同一頁）。代號: {name, icon}
 # 兌換項目（依順序顯示）：
 #   result     換到什麼：mythic:內部名稱（MythicMobs 做的武器）、gear:樣板[:稀有度]（equipment.yml，沒寫稀有度＝隨機）、
 #              accessory:飾品（accessories.yml）、vanilla:材質
@@ -12,11 +13,933 @@ enabled: true
 #   cost       每次扣哪些素材（素材倉庫裡的）："素材": 數量
 #   name       選單上的名稱（不寫就用物品本身的名稱）
 #   level      需要的等級（所在進度群組的等級）；permission 需要的權限（不寫＝不用）
+#   category   放在哪個分類（沒寫放「其他」）
 #   confirm    true = 兌換前先確認；max-batch Shift+點一次最多換幾次（預設 10）
 #   lore       多加的說明
+# 預設內容：冷兵器神兵 50 把、百魔神兵 100 把，素材與數量照 zMenu 的 rpg_exchange_pack1、rpg_exchange_pack2（扣素材倉庫裡的，不是背包裡的）。
+categories:
+  cw_crimson_legion: {name: "冷兵器・荒野赤刃軍團", icon: NETHERITE_SWORD}
+  cw_shadow_venom: {name: "冷兵器・暗影劇毒兄弟會", icon: NETHERITE_SWORD}
+  cw_iron_citadel: {name: "冷兵器・鋼鐵要塞禁衛", icon: MACE}
+  cw_nether_warlords: {name: "冷兵器・煉獄熔岩霸主", icon: NETHERITE_AXE}
+  cw_abyss_reapers: {name: "冷兵器・終界冥淵收割者", icon: NETHERITE_SWORD}
+  exp_frost_glacier: {name: "百魔・極地霜刃部落", icon: NETHERITE_SWORD}
+  exp_desert_sands: {name: "百魔・熾沙古墓帝國", icon: NETHERITE_SWORD}
+  exp_sunken_abyss: {name: "百魔・深海沉淪艦隊", icon: TRIDENT}
+  exp_emerald_wilds: {name: "百魔・翡翠荊棘林衛", icon: NETHERITE_AXE}
+  exp_dwarven_forge: {name: "百魔・矮人熔爐軍團", icon: MACE}
+  exp_undead_crypt: {name: "百魔・亡靈墓穴軍團", icon: NETHERITE_SWORD}
+  exp_blood_vampire: {name: "百魔・血族猩紅貴族", icon: NETHERITE_SWORD}
+  exp_sky_valkyrie: {name: "百魔・蒼穹聖殿武神", icon: TRIDENT}
+  exp_nether_citadel: {name: "百魔・煉獄黑曜軍團", icon: NETHERITE_AXE}
+  exp_void_cosmos: {name: "百魔・星界虛空議會", icon: NETHERITE_SWORD}
+  other: {name: 其他兌換, icon: CHEST}
+
+
 recipes:
+  WPN_CrimsonSwordsman:   # 赤刃長劍
+    result: "mythic:WPN_CrimsonSwordsman"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_CrimsonSwordsman": 4   # 赤刃鐵屑
+      "mythic:TOKEN_CrimsonSwordsman": 1   # 赤刃軍團銅章
+  WPN_CrossbladeDuelist:   # 十字處決細劍
+    result: "mythic:WPN_CrossbladeDuelist"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_CrossbladeDuelist": 4   # 銳利劍刃碎片
+      "mythic:TOKEN_CrossbladeDuelist": 1   # 決鬥者榮譽銘牌
+  WPN_WanderingRonin:   # 居合太刀・疾風
+    result: "mythic:WPN_WanderingRonin"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_WanderingRonin": 4   # 浪人磨刀石
+      "mythic:TOKEN_WanderingRonin": 1   # 浪人劍道印信
+  WPN_GreatswordBrute:   # 裂地重巨劍
+    result: "mythic:WPN_GreatswordBrute"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_GreatswordBrute": 4   # 厚重鍛鐵塊
+      "mythic:TOKEN_GreatswordBrute": 1   # 蠻兵戰勳徽記
+  WPN_TempestBlademaster:   # 旋風雙舞長刃
+    result: "mythic:WPN_TempestBlademaster"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_TempestBlademaster": 6   # 風切刃羽
+      "mythic:TOKEN_TempestBlademaster": 1   # 疾風劍團信物
+  WPN_AzureSwordAdept:   # 青雲月牙劍
+    result: "mythic:WPN_AzureSwordAdept"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_AzureSwordAdept": 6   # 青雲劍氣結晶
+      "mythic:TOKEN_AzureSwordAdept": 1   # 青雲劍派玉佩
+  WPN_BloodreaverCaptain:   # 嗜血收割魔劍
+    result: "mythic:WPN_BloodreaverCaptain"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_BloodreaverCaptain": 6   # 凝血魔晶
+      "mythic:TOKEN_BloodreaverCaptain": 1   # 血刃隊長猩紅印
+  WPN_DragonfangChampion:   # 龍牙挑空聖劍
+    result: "mythic:WPN_DragonfangChampion"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_DragonfangChampion": 10   # 龍牙劍骨
+      "mythic:TOKEN_DragonfangChampion": 2   # 龍牙劍豪金印
+  WPN_PhantomBladeWarden:   # 幻影裁決魔刃
+    result: "mythic:WPN_PhantomBladeWarden"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_PhantomBladeWarden": 10   # 幻影劍魂碎片
+      "mythic:TOKEN_PhantomBladeWarden": 2   # 幻影劍陣核心
+  WPN_CrimsonSwordEmperor:   # 修羅赤皇滅世劍
+    result: "mythic:WPN_CrimsonSwordEmperor"
+    category: cw_crimson_legion
+    cost:
+      "mythic:MAT_CrimsonSwordEmperor": 15   # 修羅劍皇精鋼
+      "mythic:TOKEN_CrimsonSwordEmperor": 3   # 赤刃劍皇玉璽
+  WPN_VenomKnifeRogue:   # 淬毒短匕
+    result: "mythic:WPN_VenomKnifeRogue"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_VenomKnifeRogue": 4   # 濃縮毒液囊
+      "mythic:TOKEN_VenomKnifeRogue": 1   # 毒刃幫暗紋
+  WPN_ShadowStalker:   # 影步暗殺匕首
+    result: "mythic:WPN_ShadowStalker"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_ShadowStalker": 4   # 暗影殘灰
+      "mythic:TOKEN_ShadowStalker": 1   # 潛行者黑羽令
+  WPN_HamstringCutthroat:   # 斷筋鋸齒刃
+    result: "mythic:WPN_HamstringCutthroat"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_HamstringCutthroat": 4   # 染血鋸齒鋼片
+      "mythic:TOKEN_HamstringCutthroat": 1   # 斷筋刺客血契
+  WPN_SmokebombNinja:   # 霧隱忍刀
+    result: "mythic:WPN_SmokebombNinja"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_SmokebombNinja": 4   # 忍術黑煙粉
+      "mythic:TOKEN_SmokebombNinja": 1   # 霧隱忍村捲軸
+  WPN_ToxicDancer:   # 翡翠毒舞雙刃
+    result: "mythic:WPN_ToxicDancer"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_ToxicDancer": 6   # 劇毒翡翠晶粉
+      "mythic:TOKEN_ToxicDancer": 1   # 毒舞者劇毒聖杯
+  WPN_CursedKunaiMaster:   # 詛咒暗影苦無
+    result: "mythic:WPN_CursedKunaiMaster"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_CursedKunaiMaster": 6   # 詛咒影布
+      "mythic:TOKEN_CursedKunaiMaster": 1   # 暗殺堂咒印
+  WPN_CrimsonRipper:   # 猩紅撕裂雙爪刃
+    result: "mythic:WPN_CrimsonRipper"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_CrimsonRipper": 6   # 猩紅利爪鋼片
+      "mythic:TOKEN_CrimsonRipper": 1   # 猩紅撕裂者血徽
+  WPN_PlagueAlchemistAssassin:   # 瘟疫瘴氣魔匕
+    result: "mythic:WPN_PlagueAlchemistAssassin"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_PlagueAlchemistAssassin": 10   # 瘴氣毒核
+      "mythic:TOKEN_PlagueAlchemistAssassin": 2   # 毒師公會毒戒
+  WPN_NightmareExecutioner:   # 夢魘神經刺劍
+    result: "mythic:WPN_NightmareExecutioner"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_NightmareExecutioner": 10   # 夢魘暗影結晶
+      "mythic:TOKEN_NightmareExecutioner": 2   # 夢魘刺客死神令
+  WPN_VenomShadowLord:   # 夜魘千毒弑神刃
+    result: "mythic:WPN_VenomShadowLord"
+    category: cw_shadow_venom
+    cost:
+      "mythic:MAT_VenomShadowLord": 15   # 夜魘毒皇心核
+      "mythic:TOKEN_VenomShadowLord": 3   # 暗影教主劇毒聖印
+  WPN_FortressSpearman:   # 要塞精鋼長槍
+    result: "mythic:WPN_FortressSpearman"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_FortressSpearman": 4   # 精鋼槍尖
+      "mythic:TOKEN_FortressSpearman": 1   # 要塞槍兵鐵牌
+  WPN_ShieldwallGuard:   # 要塞重裝衝鋒盾
+    result: "mythic:WPN_ShieldwallGuard"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_ShieldwallGuard": 4   # 強化盾牌鉚釘
+      "mythic:TOKEN_ShieldwallGuard": 1   # 重盾禁衛銅盾章
+  WPN_HalberdSentinel:   # 皇家精鐵戰戟
+    result: "mythic:WPN_HalberdSentinel"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_HalberdSentinel": 4   # 戰戟鍍金刃片
+      "mythic:TOKEN_HalberdSentinel": 1   # 禁衛軍金戟令
+  WPN_IronCrusher:   # 破甲精鐵戰錘
+    result: "mythic:WPN_IronCrusher"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_IronCrusher": 4   # 重錘鍛鋼核心
+      "mythic:TOKEN_IronCrusher": 1   # 破甲軍團鐵錘章
+  WPN_SpearPhalanxCaptain:   # 暴雨梨花銀槍
+    result: "mythic:WPN_SpearPhalanxCaptain"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_SpearPhalanxCaptain": 6   # 銀槍秘銀髓
+      "mythic:TOKEN_SpearPhalanxCaptain": 1   # 槍陣統領銀槍徽
+  WPN_HookHalberdWarden:   # 勾魂重型戰戟
+    result: "mythic:WPN_HookHalberdWarden"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_HookHalberdWarden": 6   # 勾魂鐵鎖殘鏈
+      "mythic:TOKEN_HookHalberdWarden": 1   # 典獄長鐵鑰信物
+  WPN_FortressBastionKnight:   # 堡壘守護聖錘
+    result: "mythic:WPN_FortressBastionKnight"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_FortressBastionKnight": 6   # 堡壘精鋼錠
+      "mythic:TOKEN_FortressBastionKnight": 1   # 鋼鐵騎士誓約章
+  WPN_DragonLancerGeneral:   # 龍躍破空龍槍
+    result: "mythic:WPN_DragonLancerGeneral"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_DragonLancerGeneral": 10   # 龍槍鑽石鋒刃
+      "mythic:TOKEN_DragonLancerGeneral": 2   # 龍槍將軍虎符
+  WPN_EarthshakerColossus:   # 泰坦裂地重錘
+    result: "mythic:WPN_EarthshakerColossus"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_EarthshakerColossus": 10   # 泰坦地脈核心
+      "mythic:TOKEN_EarthshakerColossus": 2   # 巨像震地印璽
+  WPN_TitanFortressOverlord:   # 泰坦統帥・滅世天錘
+    result: "mythic:WPN_TitanFortressOverlord"
+    category: cw_iron_citadel
+    cost:
+      "mythic:MAT_TitanFortressOverlord": 15   # 泰坦神鑄合金
+      "mythic:TOKEN_TitanFortressOverlord": 3   # 鋼鐵要塞統帥金璽
+  WPN_InfernoAxeman:   # 煉獄焦炎戰斧
+    result: "mythic:WPN_InfernoAxeman"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_InfernoAxeman": 4   # 煉獄焦金碎片
+      "mythic:TOKEN_InfernoAxeman": 1   # 豬靈戰團金印
+  WPN_TomahawkRaider:   # 灼熱迴旋飛斧
+    result: "mythic:WPN_TomahawkRaider"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_TomahawkRaider": 4   # 熔火飛斧殘片
+      "mythic:TOKEN_TomahawkRaider": 1   # 劫掠者熔金徽
+  WPN_MagmaHammerGuard:   # 熔岩震裂戰錘
+    result: "mythic:WPN_MagmaHammerGuard"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_MagmaHammerGuard": 4   # 熔岩裂核
+      "mythic:TOKEN_MagmaHammerGuard": 1   # 熔岩錘衛火印
+  WPN_AshbladeExecutioner:   # 灰燼斷頭大斧
+    result: "mythic:WPN_AshbladeExecutioner"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_AshbladeExecutioner": 4   # 黑曜斷頭鋼片
+      "mythic:TOKEN_AshbladeExecutioner": 1   # 劊子手死刑令
+  WPN_WarCryBerserker:   # 戰神咆哮狂戰斧
+    result: "mythic:WPN_WarCryBerserker"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_WarCryBerserker": 6   # 狂戰士烈焰骨
+      "mythic:TOKEN_WarCryBerserker": 1   # 戰吼統領號角
+  WPN_EarthsplitterWarlord:   # 開山裂地炎斧
+    result: "mythic:WPN_EarthsplitterWarlord"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_EarthsplitterWarlord": 6   # 地殼炎鐵殘礦
+      "mythic:TOKEN_EarthsplitterWarlord": 1   # 裂地斧將熔岩璽
+  WPN_MeteorHammerTitan:   # 流星隕炎重錘
+    result: "mythic:WPN_MeteorHammerTitan"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_MeteorHammerTitan": 6   # 流星隕石碎片
+      "mythic:TOKEN_MeteorHammerTitan": 1   # 流星戰將火核
+  WPN_CrimsonHellbladeGeneral:   # 煉獄血月魔劍
+    result: "mythic:WPN_CrimsonHellbladeGeneral"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_CrimsonHellbladeGeneral": 10   # 煉獄血刃魔鋼
+      "mythic:TOKEN_CrimsonHellbladeGeneral": 2   # 煉獄血將顱徽
+  WPN_InfernalExecutionerLord:   # 焦土處刑滅神斧
+    result: "mythic:WPN_InfernalExecutionerLord"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_InfernalExecutionerLord": 10   # 焦土處刑炎晶
+      "mythic:TOKEN_InfernalExecutionerLord": 2   # 處刑斧王炙熱印
+  WPN_HellfireWarEmperor:   # 焚天炎皇・滅界巨斧
+    result: "mythic:WPN_HellfireWarEmperor"
+    category: cw_nether_warlords
+    cost:
+      "mythic:MAT_HellfireWarEmperor": 15   # 焚天炎皇神炎錠
+      "mythic:TOKEN_HellfireWarEmperor": 3   # 煉獄炎皇焚天璽
+  WPN_VoidBladeStalker:   # 虛空瞬閃細劍
+    result: "mythic:WPN_VoidBladeStalker"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_VoidBladeStalker": 4   # 虛空劍氣珠
+      "mythic:TOKEN_VoidBladeStalker": 1   # 虛空劍衛秘印
+  WPN_AbyssScytheAcolyte:   # 冥淵收割魔鐮
+    result: "mythic:WPN_AbyssScytheAcolyte"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_AbyssScytheAcolyte": 4   # 冥淵靈魂灰燼
+      "mythic:TOKEN_AbyssScytheAcolyte": 1   # 冥淵行者魂燈
+  WPN_StormSpearKnight:   # 雷霆貫穿戰槍
+    result: "mythic:WPN_StormSpearKnight"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_StormSpearKnight": 4   # 聚雷精銅錠
+      "mythic:TOKEN_StormSpearKnight": 1   # 雷霆騎士電徽
+  WPN_GravityRiftWarden:   # 重力裂隙風錘
+    result: "mythic:WPN_GravityRiftWarden"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_GravityRiftWarden": 4   # 裂隙風核
+      "mythic:TOKEN_GravityRiftWarden": 1   # 重力衛士風印
+  WPN_VoidPhantomBlade:   # 虛空幻影長劍
+    result: "mythic:WPN_VoidPhantomBlade"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_VoidPhantomBlade": 6   # 虛空幻劍晶核
+      "mythic:TOKEN_VoidPhantomBlade": 1   # 虛空幻劍統領章
+  WPN_ThunderHalberdCaptain:   # 雷霆萬鈞神槍
+    result: "mythic:WPN_ThunderHalberdCaptain"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_ThunderHalberdCaptain": 6   # 雷霆紫晶髓
+      "mythic:TOKEN_ThunderHalberdCaptain": 1   # 雷霆統領天雷符
+  WPN_AbyssalVortexKnight:   # 深淵重力魔劍
+    result: "mythic:WPN_AbyssalVortexKnight"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_AbyssalVortexKnight": 6   # 深淵壓縮黑曜
+      "mythic:TOKEN_AbyssalVortexKnight": 1   # 深淵騎士重力印
+  WPN_SoulReaperArchon:   # 冥界死神收魂巨鐮
+    result: "mythic:WPN_SoulReaperArchon"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_SoulReaperArchon": 10   # 死神收魂結晶
+      "mythic:TOKEN_SoulReaperArchon": 2   # 死神執政官冥印
+  WPN_StormGodValkyrie:   # 天雷戰神・誅神槍
+    result: "mythic:WPN_StormGodValkyrie"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_StormGodValkyrie": 10   # 天雷神鐵碎片
+      "mythic:TOKEN_StormGodValkyrie": 2   # 天雷戰神聖徽
+  WPN_AbyssalBladeOverlord:   # 無極冥淵・創世神劍
+    result: "mythic:WPN_AbyssalBladeOverlord"
+    category: cw_abyss_reapers
+    cost:
+      "mythic:MAT_AbyssalBladeOverlord": 15   # 無極冥淵神魂鋼
+      "mythic:TOKEN_AbyssalBladeOverlord": 3   # 冥淵劍神無極天璽
+  EXP_WPN_FrostBladeScout:   # 霜刃短劍
+    result: "mythic:EXP_WPN_FrostBladeScout"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_FrostBladeScout": 4   # 寒霜碎晶
+      "mythic:EXP_TOKEN_FrostBladeScout": 1   # 霜刃部落冰章
+  EXP_WPN_GlacierSpearman:   # 冰河長槍
+    result: "mythic:EXP_WPN_GlacierSpearman"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_GlacierSpearman": 4   # 冰河槍尖
+      "mythic:EXP_TOKEN_GlacierSpearman": 1   # 冰河衛隊徽記
+  EXP_WPN_SnowfieldAxeman:   # 雪原寒鐵斧
+    result: "mythic:EXP_WPN_SnowfieldAxeman"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_SnowfieldAxeman": 4   # 凍鐵斧片
+      "mythic:EXP_TOKEN_SnowfieldAxeman": 1   # 雪原戰斧令
+  EXP_WPN_RimeShieldGuard:   # 霧凇冰錘
+    result: "mythic:EXP_WPN_RimeShieldGuard"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_RimeShieldGuard": 4   # 霧凇寒鐵
+      "mythic:EXP_TOKEN_RimeShieldGuard": 1   # 重盾寒冰印
+  EXP_WPN_PermafrostCaptain:   # 永凍斬霜劍
+    result: "mythic:EXP_WPN_PermafrostCaptain"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_PermafrostCaptain": 6   # 永凍玄冰
+      "mythic:EXP_TOKEN_PermafrostCaptain": 1   # 永凍統領寒印
+  EXP_WPN_AvalancheCrusher:   # 雪崩碎冰錘
+    result: "mythic:EXP_WPN_AvalancheCrusher"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_AvalancheCrusher": 6   # 雪崩冰核
+      "mythic:EXP_TOKEN_AvalancheCrusher": 1   # 雪崩重錘徽
+  EXP_WPN_IcefangDuelist:   # 冰牙疾風刃
+    result: "mythic:EXP_WPN_IcefangDuelist"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_IcefangDuelist": 6   # 冰牙寒骨
+      "mythic:EXP_TOKEN_IcefangDuelist": 1   # 冰牙雙刃章
+  EXP_WPN_FrostbiteWarden:   # 極寒處刑巨斧
+    result: "mythic:EXP_WPN_FrostbiteWarden"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_FrostbiteWarden": 10   # 極寒精粹
+      "mythic:EXP_TOKEN_FrostbiteWarden": 2   # 極寒典獄冰印
+  EXP_WPN_GlacialTitanGolem:   # 冰川震地神錘
+    result: "mythic:EXP_WPN_GlacialTitanGolem"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_GlacialTitanGolem": 10   # 冰川核心
+      "mythic:EXP_TOKEN_GlacialTitanGolem": 2   # 冰川巨像冰璽
+  EXP_WPN_WinterSwordEmperor:   # 凜冬極霜・冰皇神劍
+    result: "mythic:EXP_WPN_WinterSwordEmperor"
+    category: exp_frost_glacier
+    cost:
+      "mythic:EXP_MAT_WinterSwordEmperor": 15   # 凜冬神冰錠
+      "mythic:EXP_TOKEN_WinterSwordEmperor": 3   # 極霜劍帝冰璽
+  EXP_WPN_DuneScimitarBandit:   # 熾沙彎刀
+    result: "mythic:EXP_WPN_DuneScimitarBandit"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_DuneScimitarBandit": 4   # 熾沙金粉
+      "mythic:EXP_TOKEN_DuneScimitarBandit": 1   # 沙匪彎刀章
+  EXP_WPN_TombSpearMummy:   # 古墓黃銅槍
+    result: "mythic:EXP_WPN_TombSpearMummy"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_TombSpearMummy": 4   # 古墓繃帶灰
+      "mythic:EXP_TOKEN_TombSpearMummy": 1   # 古墓槍衛符
+  EXP_WPN_ScorpionDaggerRogue:   # 毒蠍尾刺匕
+    result: "mythic:EXP_WPN_ScorpionDaggerRogue"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_ScorpionDaggerRogue": 4   # 毒蠍毒針
+      "mythic:EXP_TOKEN_ScorpionDaggerRogue": 1   # 毒蠍刺客印
+  EXP_WPN_SandstoneAxeman:   # 砂岩重斧
+    result: "mythic:EXP_WPN_SandstoneAxeman"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_SandstoneAxeman": 4   # 砂岩鋼片
+      "mythic:EXP_TOKEN_SandstoneAxeman": 1   # 砂岩守衛章
+  EXP_WPN_MirageBladeCaptain:   # 蜃樓幻影彎刀
+    result: "mythic:EXP_WPN_MirageBladeCaptain"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_MirageBladeCaptain": 6   # 蜃樓金晶
+      "mythic:EXP_TOKEN_MirageBladeCaptain": 1   # 蜃樓劍團徽
+  EXP_WPN_AnubisHalberdGuard:   # 胡狼神金戰戟
+    result: "mythic:EXP_WPN_AnubisHalberdGuard"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_AnubisHalberdGuard": 6   # 胡狼神金錠
+      "mythic:EXP_TOKEN_AnubisHalberdGuard": 1   # 胡狼神殿印
+  EXP_WPN_SunbladeTemplar:   # 烈日聖刃
+    result: "mythic:EXP_WPN_SunbladeTemplar"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_SunbladeTemplar": 6   # 烈日金砂
+      "mythic:EXP_TOKEN_SunbladeTemplar": 1   # 太陽聖殿徽
+  EXP_WPN_SphinxHammerWarden:   # 獅身神殿巨錘
+    result: "mythic:EXP_WPN_SphinxHammerWarden"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_SphinxHammerWarden": 10   # 神殿聖石
+      "mythic:EXP_TOKEN_SphinxHammerWarden": 2   # 獅身守衛金璽
+  EXP_WPN_GoldenPharaohGuard:   # 黃金法老權刃
+    result: "mythic:EXP_WPN_GoldenPharaohGuard"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_GoldenPharaohGuard": 10   # 法老神金
+      "mythic:EXP_TOKEN_GoldenPharaohGuard": 2   # 黃金禁衛王印
+  EXP_WPN_DesertPharaohRamesses:   # 拉姆西斯・太陽神劍
+    result: "mythic:EXP_WPN_DesertPharaohRamesses"
+    category: exp_desert_sands
+    cost:
+      "mythic:EXP_MAT_DesertPharaohRamesses": 15   # 法老永生神金
+      "mythic:EXP_TOKEN_DesertPharaohRamesses": 3   # 熾沙帝國王璽
+  EXP_WPN_TidalDeckhand:   # 水手海盜彎刀
+    result: "mythic:EXP_WPN_TidalDeckhand"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_TidalDeckhand": 4   # 海鹽鏽鐵
+      "mythic:EXP_TOKEN_TidalDeckhand": 1   # 沉淪艦隊銅錨
+  EXP_WPN_CoralTridentGuard:   # 珊瑚三叉戟
+    result: "mythic:EXP_WPN_CoralTridentGuard"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_CoralTridentGuard": 4   # 珊瑚海晶
+      "mythic:EXP_TOKEN_CoralTridentGuard": 1   # 珊瑚衛兵貝印
+  EXP_WPN_BarnacleShielder:   # 藤壺破船斧
+    result: "mythic:EXP_WPN_BarnacleShielder"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_BarnacleShielder": 4   # 藤壺厚殼
+      "mythic:EXP_TOKEN_BarnacleShielder": 1   # 船盾鐵徽
+  EXP_WPN_DeepseaHarpooner:   # 深海捕鯨魚叉
+    result: "mythic:EXP_WPN_DeepseaHarpooner"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_DeepseaHarpooner": 4   # 鯨骨鋼尖
+      "mythic:EXP_TOKEN_DeepseaHarpooner": 1   # 捕鯨隊徽記
+  EXP_WPN_KrakenAnchorBrute:   # 海怪巨型鐵錨
+    result: "mythic:EXP_WPN_KrakenAnchorBrute"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_KrakenAnchorBrute": 6   # 海淵黑鐵
+      "mythic:EXP_TOKEN_KrakenAnchorBrute": 1   # 重錨統領海印
+  EXP_WPN_MaelstromLancer:   # 漩渦激流戰槍
+    result: "mythic:EXP_WPN_MaelstromLancer"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_MaelstromLancer": 6   # 漩渦水核
+      "mythic:EXP_TOKEN_MaelstromLancer": 1   # 漩渦槍隊貝璽
+  EXP_WPN_GhostQuartermaster:   # 幽靈軍官佩劍
+    result: "mythic:EXP_WPN_GhostQuartermaster"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_GhostQuartermaster": 6   # 幽靈船木屑
+      "mythic:EXP_TOKEN_GhostQuartermaster": 1   # 大副羅盤信物
+  EXP_WPN_AbyssalCorsairLord:   # 深海船長海盜刀
+    result: "mythic:EXP_WPN_AbyssalCorsairLord"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_AbyssalCorsairLord": 10   # 深海秘銀
+      "mythic:EXP_TOKEN_AbyssalCorsairLord": 2   # 海盜船長金錨
+  EXP_WPN_SunkenColossus:   # 沉淵鎮海巨錘
+    result: "mythic:EXP_WPN_SunkenColossus"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_SunkenColossus": 10   # 鎮海玄鐵
+      "mythic:EXP_TOKEN_SunkenColossus": 2   # 海像核心印
+  EXP_WPN_AbyssAdmiralLeviathan:   # 利維坦・海皇三叉戟
+    result: "mythic:EXP_WPN_AbyssAdmiralLeviathan"
+    category: exp_sunken_abyss
+    cost:
+      "mythic:EXP_MAT_AbyssAdmiralLeviathan": 15   # 海皇深淵精鋼
+      "mythic:EXP_TOKEN_AbyssAdmiralLeviathan": 3   # 深海提督海皇璽
+  EXP_WPN_BrambleScout:   # 荊棘毒短刀
+    result: "mythic:EXP_WPN_BrambleScout"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_BrambleScout": 4   # 荊棘毒刺
+      "mythic:EXP_TOKEN_BrambleScout": 1   # 林衛木葉章
+  EXP_WPN_MossbladeRanger:   # 青苔長劍
+    result: "mythic:EXP_WPN_MossbladeRanger"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_MossbladeRanger": 4   # 青苔靈石
+      "mythic:EXP_TOKEN_MossbladeRanger": 1   # 遊俠翠羽令
+  EXP_WPN_VenomSporeStalker:   # 毒孢雙匕
+    result: "mythic:EXP_WPN_VenomSporeStalker"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_VenomSporeStalker": 4   # 劇毒孢囊
+      "mythic:EXP_TOKEN_VenomSporeStalker": 1   # 毒孢暗紋
+  EXP_WPN_BarkAxeGuardian:   # 古木鋼斧
+    result: "mythic:EXP_WPN_BarkAxeGuardian"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_BarkAxeGuardian": 4   # 古木鐵芯
+      "mythic:EXP_TOKEN_BarkAxeGuardian": 1   # 古樹衛士章
+  EXP_WPN_BriarWhipCaptain:   # 毒藤纏繞刃
+    result: "mythic:EXP_WPN_BriarWhipCaptain"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_BriarWhipCaptain": 6   # 毒藤精華
+      "mythic:EXP_TOKEN_BriarWhipCaptain": 1   # 毒藤統領翠印
+  EXP_WPN_EmeraldBladeWarden:   # 翡翠聖林劍
+    result: "mythic:EXP_WPN_EmeraldBladeWarden"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_EmeraldBladeWarden": 6   # 翡翠原晶
+      "mythic:EXP_TOKEN_EmeraldBladeWarden": 1   # 翡翠聖林徽
+  EXP_WPN_FungalHammerBrute:   # 毒菇震盪巨錘
+    result: "mythic:EXP_WPN_FungalHammerBrute"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_FungalHammerBrute": 6   # 劇毒菇核
+      "mythic:EXP_TOKEN_FungalHammerBrute": 1   # 毒菇戰團印
+  EXP_WPN_SylvanVenomQueen:   # 荊棘女皇劇毒劍
+    result: "mythic:EXP_WPN_SylvanVenomQueen"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_SylvanVenomQueen": 10   # 女皇毒晶
+      "mythic:EXP_TOKEN_SylvanVenomQueen": 2   # 荊棘女皇翠璽
+  EXP_WPN_AncientTreantGolem:   # 古樹世界巨錘
+    result: "mythic:EXP_WPN_AncientTreantGolem"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_AncientTreantGolem": 10   # 世界樹心木
+      "mythic:EXP_TOKEN_AncientTreantGolem": 2   # 古樹神像木璽
+  EXP_WPN_EmeraldForestKing:   # 森靈古王・萬木巨斧
+    result: "mythic:EXP_WPN_EmeraldForestKing"
+    category: exp_emerald_wilds
+    cost:
+      "mythic:EXP_MAT_EmeraldForestKing": 15   # 森靈翡翠神木
+      "mythic:EXP_TOKEN_EmeraldForestKing": 3   # 翡翠古樹王璽
+  EXP_WPN_ForgeIronFootman:   # 矮人精鐵闊劍
+    result: "mythic:EXP_WPN_ForgeIronFootman"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_ForgeIronFootman": 4   # 精煉矮人鐵
+      "mythic:EXP_TOKEN_ForgeIronFootman": 1   # 熔爐步兵鐵牌
+  EXP_WPN_BlackironAxeman:   # 黑鐵雙手戰斧
+    result: "mythic:EXP_WPN_BlackironAxeman"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_BlackironAxeman": 4   # 黑鐵原礦
+      "mythic:EXP_TOKEN_BlackironAxeman": 1   # 黑鐵斧手徽
+  EXP_WPN_RunicShieldBearer:   # 符文小戰錘
+    result: "mythic:EXP_WPN_RunicShieldBearer"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_RunicShieldBearer": 4   # 符文銅錠
+      "mythic:EXP_TOKEN_RunicShieldBearer": 1   # 鋼盾符文印
+  EXP_WPN_CinderHammerSmith:   # 餘燼鍛造錘
+    result: "mythic:EXP_WPN_CinderHammerSmith"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_CinderHammerSmith": 4   # 餘燼火鋼
+      "mythic:EXP_TOKEN_CinderHammerSmith": 1   # 鍛造工會火章
+  EXP_WPN_AnvilCrusherCaptain:   # 鐵砧破甲重錘
+    result: "mythic:EXP_WPN_AnvilCrusherCaptain"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_AnvilCrusherCaptain": 6   # 鐵砧神鋼
+      "mythic:EXP_TOKEN_AnvilCrusherCaptain": 1   # 碎甲統領金砧
+  EXP_WPN_RuneforgeHalberdier:   # 符文熔岩戰戟
+    result: "mythic:EXP_WPN_RuneforgeHalberdier"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_RuneforgeHalberdier": 6   # 熔戟符石
+      "mythic:EXP_TOKEN_RuneforgeHalberdier": 1   # 熔戟統領銅印
+  EXP_WPN_SteamGolemOperator:   # 蒸汽動力巨劍
+    result: "mythic:EXP_WPN_SteamGolemOperator"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_SteamGolemOperator": 6   # 蒸汽齒輪核
+      "mythic:EXP_TOKEN_SteamGolemOperator": 1   # 蒸汽騎士徽章
+  EXP_WPN_MasterBlacksmithBoss:   # 大師熔爐神錘
+    result: "mythic:EXP_WPN_MasterBlacksmithBoss"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_MasterBlacksmithBoss": 10   # 大師秘銀錠
+      "mythic:EXP_TOKEN_MasterBlacksmithBoss": 2   # 鍛造大師金印
+  EXP_WPN_RunicForgeAutomaton:   # 魔像震爐巨錘
+    result: "mythic:EXP_WPN_RunicForgeAutomaton"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_RunicForgeAutomaton": 10   # 魔像熔爐核
+      "mythic:EXP_TOKEN_RunicForgeAutomaton": 2   # 熔爐魔像核心
+  EXP_WPN_DwarvenForgeEmperor:   # 索林・萬錘之王
+    result: "mythic:EXP_WPN_DwarvenForgeEmperor"
+    category: exp_dwarven_forge
+    cost:
+      "mythic:EXP_MAT_DwarvenForgeEmperor": 15   # 索林神鑄秘鋼
+      "mythic:EXP_TOKEN_DwarvenForgeEmperor": 3   # 矮人王國金璽
+  EXP_WPN_CryptBoneSwordsman:   # 墓穴蝕骨劍
+    result: "mythic:EXP_WPN_CryptBoneSwordsman"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_CryptBoneSwordsman": 4   # 墓穴白骨
+      "mythic:EXP_TOKEN_CryptBoneSwordsman": 1   # 墓穴軍團骨章
+  EXP_WPN_GhoulTwinblade:   # 屍鬼雙刃刀
+    result: "mythic:EXP_WPN_GhoulTwinblade"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_GhoulTwinblade": 4   # 腐蝕利爪
+      "mythic:EXP_TOKEN_GhoulTwinblade": 1   # 屍鬼暗骨牌
+  EXP_WPN_GraveyardExecutioner:   # 墳場斷首斧
+    result: "mythic:EXP_WPN_GraveyardExecutioner"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_GraveyardExecutioner": 4   # 鏽蝕斷刃
+      "mythic:EXP_TOKEN_GraveyardExecutioner": 1   # 劊子手黑印
+  EXP_WPN_WightLancer:   # 屍妖寒骨槍
+    result: "mythic:EXP_WPN_WightLancer"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_WightLancer": 4   # 屍妖寒骨
+      "mythic:EXP_TOKEN_WightLancer": 1   # 亡靈槍衛令
+  EXP_WPN_DeathKnightCaptain:   # 死亡騎士符文劍
+    result: "mythic:EXP_WPN_DeathKnightCaptain"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_DeathKnightCaptain": 6   # 死騎符文鐵
+      "mythic:EXP_TOKEN_DeathKnightCaptain": 1   # 死騎黑金徽
+  EXP_WPN_PlagueMaceWarden:   # 瘟疫屍毒重錘
+    result: "mythic:EXP_WPN_PlagueMaceWarden"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_PlagueMaceWarden": 6   # 瘟疫黑髓
+      "mythic:EXP_TOKEN_PlagueMaceWarden": 1   # 瘟疫軍團印
+  EXP_WPN_BoneBarrageGeneral:   # 白骨飛刃劍
+    result: "mythic:EXP_WPN_BoneBarrageGeneral"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_BoneBarrageGeneral": 6   # 精煉骨鋼
+      "mythic:EXP_TOKEN_BoneBarrageGeneral": 1   # 白骨統領骨璽
+  EXP_WPN_CryptLichKnight:   # 巫妖蝕魂聖劍
+    result: "mythic:EXP_WPN_CryptLichKnight"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_CryptLichKnight": 10   # 巫妖魂鋼
+      "mythic:EXP_TOKEN_CryptLichKnight": 2   # 巫妖騎士冥印
+  EXP_WPN_BoneColossusReaper:   # 骸骨收魂巨鐮
+    result: "mythic:EXP_WPN_BoneColossusReaper"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_BoneColossusReaper": 10   # 巨像冥骨
+      "mythic:EXP_TOKEN_BoneColossusReaper": 2   # 骸骨收割者璽
+  EXP_WPN_UndeadKingArthas:   # 霜之哀傷・亡靈神劍
+    result: "mythic:EXP_WPN_UndeadKingArthas"
+    category: exp_undead_crypt
+    cost:
+      "mythic:EXP_MAT_UndeadKingArthas": 15   # 哀傷神魂錠
+      "mythic:EXP_TOKEN_UndeadKingArthas": 3   # 亡靈帝國冥璽
+  EXP_WPN_BloodThrallFencer:   # 血僕猩紅細劍
+    result: "mythic:EXP_WPN_BloodThrallFencer"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_BloodThrallFencer": 4   # 凝血碎晶
+      "mythic:EXP_TOKEN_BloodThrallFencer": 1   # 血族僕從章
+  EXP_WPN_NightwingAssassin:   # 夜翼吸血匕首
+    result: "mythic:EXP_WPN_NightwingAssassin"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_NightwingAssassin": 4   # 夜翼血膜
+      "mythic:EXP_TOKEN_NightwingAssassin": 1   # 夜翼血紋
+  EXP_WPN_CrimsonHalberdier:   # 猩紅血鋼戟
+    result: "mythic:EXP_WPN_CrimsonHalberdier"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_CrimsonHalberdier": 4   # 血鋼碎片
+      "mythic:EXP_TOKEN_CrimsonHalberdier": 1   # 紅堡戟衛徽
+  EXP_WPN_SanguineMaceGuard:   # 赤血碎骨錘
+    result: "mythic:EXP_WPN_SanguineMaceGuard"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_SanguineMaceGuard": 4   # 赤血精鐵
+      "mythic:EXP_TOKEN_SanguineMaceGuard": 1   # 血錘衛士章
+  EXP_WPN_BloodKnightCaptain:   # 鮮血騎士重劍
+    result: "mythic:EXP_WPN_BloodKnightCaptain"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_BloodKnightCaptain": 6   # 血騎魔晶
+      "mythic:EXP_TOKEN_BloodKnightCaptain": 1   # 鮮血騎士勳章
+  EXP_WPN_CrimsonCountess:   # 赤月優雅細劍
+    result: "mythic:EXP_WPN_CrimsonCountess"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_CrimsonCountess": 6   # 赤月血淚
+      "mythic:EXP_TOKEN_CrimsonCountess": 1   # 赤月貴族戒
+  EXP_WPN_SanguineExecutioner:   # 血獄處刑大斧
+    result: "mythic:EXP_WPN_SanguineExecutioner"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_SanguineExecutioner": 6   # 血獄黑鋼
+      "mythic:EXP_TOKEN_SanguineExecutioner": 1   # 血獄處刑印
+  EXP_WPN_BloodmoonDuke:   # 血月大公吸血劍
+    result: "mythic:EXP_WPN_BloodmoonDuke"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_BloodmoonDuke": 10   # 大公血鑽
+      "mythic:EXP_TOKEN_BloodmoonDuke": 2   # 血月大公金印
+  EXP_WPN_CrimsonArchvampire:   # 親王永夜魔刃
+    result: "mythic:EXP_WPN_CrimsonArchvampire"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_CrimsonArchvampire": 10   # 親王魔血核
+      "mythic:EXP_TOKEN_CrimsonArchvampire": 2   # 血族親王王冠
+  EXP_WPN_VampireProgenitorDracula:   # 德古拉・永夜始祖劍
+    result: "mythic:EXP_WPN_VampireProgenitorDracula"
+    category: exp_blood_vampire
+    cost:
+      "mythic:EXP_MAT_VampireProgenitorDracula": 15   # 始祖真血精鋼
+      "mythic:EXP_TOKEN_VampireProgenitorDracula": 3   # 血族始祖猩紅璽
+  EXP_WPN_SkyTemplarScout:   # 聖殿銀羽劍
+    result: "mythic:EXP_WPN_SkyTemplarScout"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_SkyTemplarScout": 4   # 聖殿銀羽
+      "mythic:EXP_TOKEN_SkyTemplarScout": 1   # 聖殿騎士銀章
+  EXP_WPN_WindSpearAcolyte:   # 疾風白銀槍
+    result: "mythic:EXP_WPN_WindSpearAcolyte"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_WindSpearAcolyte": 4   # 疾風精銅
+      "mythic:EXP_TOKEN_WindSpearAcolyte": 1   # 疾風槍衛徽
+  EXP_WPN_StormJudicator:   # 雷鳴審判斧
+    result: "mythic:EXP_WPN_StormJudicator"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_StormJudicator": 4   # 聚雷晶石
+      "mythic:EXP_TOKEN_StormJudicator": 1   # 審判官電章
+  EXP_WPN_AetherShieldKnight:   # 天界聖銀錘
+    result: "mythic:EXP_WPN_AetherShieldKnight"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_AetherShieldKnight": 4   # 聖銀錠
+      "mythic:EXP_TOKEN_AetherShieldKnight": 1   # 天界銀盾印
+  EXP_WPN_GaleLancerCaptain:   # 破風銀龍槍
+    result: "mythic:EXP_WPN_GaleLancerCaptain"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_GaleLancerCaptain": 6   # 破風羽晶
+      "mythic:EXP_TOKEN_GaleLancerCaptain": 1   # 聖槍統領金羽
+  EXP_WPN_RadiantBladeCaptain:   # 聖光裁決劍
+    result: "mythic:EXP_WPN_RadiantBladeCaptain"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_RadiantBladeCaptain": 6   # 聖光水晶
+      "mythic:EXP_TOKEN_RadiantBladeCaptain": 1   # 聖光劍團印
+  EXP_WPN_TempestBreezeKnight:   # 狂風風爆錘
+    result: "mythic:EXP_WPN_TempestBreezeKnight"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_TempestBreezeKnight": 6   # 狂風神核
+      "mythic:EXP_TOKEN_TempestBreezeKnight": 1   # 裂空風徽
+  EXP_WPN_ThunderArchonBoss:   # 天雷審判神戟
+    result: "mythic:EXP_WPN_ThunderArchonBoss"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_ThunderArchonBoss": 10   # 天雷神晶
+      "mythic:EXP_TOKEN_ThunderArchonBoss": 2   # 審判主教聖印
+  EXP_WPN_SeraphimWarlord:   # 熾天使聖耀巨劍
+    result: "mythic:EXP_WPN_SeraphimWarlord"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_SeraphimWarlord": 10   # 熾天使聖鋼
+      "mythic:EXP_TOKEN_SeraphimWarlord": 2   # 熾天使金翼徽
+  EXP_WPN_SkyValkyrieQueen:   # 瓦爾基里・天界神槍
+    result: "mythic:EXP_WPN_SkyValkyrieQueen"
+    category: exp_sky_valkyrie
+    cost:
+      "mythic:EXP_MAT_SkyValkyrieQueen": 15   # 蒼穹武神天鋼
+      "mythic:EXP_TOKEN_SkyValkyrieQueen": 3   # 蒼穹聖殿神璽
+  EXP_WPN_ObsidianSwordsman:   # 黑曜烈焰劍
+    result: "mythic:EXP_WPN_ObsidianSwordsman"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_ObsidianSwordsman": 4   # 黑曜刃片
+      "mythic:EXP_TOKEN_ObsidianSwordsman": 1   # 黑曜軍團火章
+  EXP_WPN_BlazeHalberdier:   # 烈焰長戟
+    result: "mythic:EXP_WPN_BlazeHalberdier"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_BlazeHalberdier": 4   # 烈焰金片
+      "mythic:EXP_TOKEN_BlazeHalberdier": 1   # 烈焰戟兵印
+  EXP_WPN_MagmaHammerGuard2:   # 岩漿震錘
+    result: "mythic:EXP_WPN_MagmaHammerGuard2"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_MagmaHammerGuard2": 4   # 岩漿鐵核
+      "mythic:EXP_TOKEN_MagmaHammerGuard2": 1   # 岩漿衛士章
+  EXP_WPN_WitherFlameAssassin:   # 凋零炎匕
+    result: "mythic:EXP_WPN_WitherFlameAssassin"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_WitherFlameAssassin": 4   # 凋零餘燼
+      "mythic:EXP_TOKEN_WitherFlameAssassin": 1   # 炎刺黑印
+  EXP_WPN_ScorchedKnightCaptain:   # 焦炎騎士重劍
+    result: "mythic:EXP_WPN_ScorchedKnightCaptain"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_ScorchedKnightCaptain": 6   # 焦炎精鋼
+      "mythic:EXP_TOKEN_ScorchedKnightCaptain": 1   # 焦炎騎士金印
+  EXP_WPN_BrimstoneAxeCaptain:   # 硫磺裂炎巨斧
+    result: "mythic:EXP_WPN_BrimstoneAxeCaptain"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_BrimstoneAxeCaptain": 6   # 硫磺炎塊
+      "mythic:EXP_TOKEN_BrimstoneAxeCaptain": 1   # 硫磺斧團徽
+  EXP_WPN_BasaltShieldWarden:   # 玄武岩神錘
+    result: "mythic:EXP_WPN_BasaltShieldWarden"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_BasaltShieldWarden": 6   # 玄武神鐵
+      "mythic:EXP_TOKEN_BasaltShieldWarden": 1   # 玄武盾衛璽
+  EXP_WPN_InfernalBladeGeneral:   # 煉獄魔焰巨劍
+    result: "mythic:EXP_WPN_InfernalBladeGeneral"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_InfernalBladeGeneral": 10   # 魔焰黑鋼
+      "mythic:EXP_TOKEN_InfernalBladeGeneral": 2   # 煉獄大將炎印
+  EXP_WPN_VolcanicTitanLord:   # 火山滅世重錘
+    result: "mythic:EXP_WPN_VolcanicTitanLord"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_VolcanicTitanLord": 10   # 火山熔核
+      "mythic:EXP_TOKEN_VolcanicTitanLord": 2   # 火山巨霸熔璽
+  EXP_WPN_ObsidianEmperorBaal:   # 巴爾・黑曜滅界神斧
+    result: "mythic:EXP_WPN_ObsidianEmperorBaal"
+    category: exp_nether_citadel
+    cost:
+      "mythic:EXP_MAT_ObsidianEmperorBaal": 15   # 巴爾黑曜神鋼
+      "mythic:EXP_TOKEN_ObsidianEmperorBaal": 3   # 黑曜炎帝魔璽
+  EXP_WPN_StarlightFencer:   # 星辰細劍
+    result: "mythic:EXP_WPN_StarlightFencer"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_StarlightFencer": 4   # 星辰碎晶
+      "mythic:EXP_TOKEN_StarlightFencer": 1   # 星界議會星章
+  EXP_WPN_VoidTwinScythe:   # 虛空收割鐮
+    result: "mythic:EXP_WPN_VoidTwinScythe"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_VoidTwinScythe": 4   # 虛空鐮片
+      "mythic:EXP_TOKEN_VoidTwinScythe": 1   # 雙鐮行者印
+  EXP_WPN_RiftSpearSentinel:   # 裂隙星槍
+    result: "mythic:EXP_WPN_RiftSpearSentinel"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_RiftSpearSentinel": 4   # 裂隙星鐵
+      "mythic:EXP_TOKEN_RiftSpearSentinel": 1   # 裂隙槍衛徽
+  EXP_WPN_GravityMaceAcolyte:   # 重力星辰錘
+    result: "mythic:EXP_WPN_GravityMaceAcolyte"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_GravityMaceAcolyte": 4   # 重力星核
+      "mythic:EXP_TOKEN_GravityMaceAcolyte": 1   # 重力衛士印
+  EXP_WPN_AstralBladeCaptain:   # 星穹破空劍
+    result: "mythic:EXP_WPN_AstralBladeCaptain"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_AstralBladeCaptain": 6   # 星穹晶鋼
+      "mythic:EXP_TOKEN_AstralBladeCaptain": 1   # 星穹劍團徽
+  EXP_WPN_EclipseLancerCaptain:   # 暗蝕誅星槍
+    result: "mythic:EXP_WPN_EclipseLancerCaptain"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_EclipseLancerCaptain": 6   # 暗蝕紫鋼
+      "mythic:EXP_TOKEN_EclipseLancerCaptain": 1   # 暗蝕統領星印
+  EXP_WPN_CosmosWardenKnight:   # 星界重力巨錘
+    result: "mythic:EXP_WPN_CosmosWardenKnight"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_CosmosWardenKnight": 6   # 審判星鐵
+      "mythic:EXP_TOKEN_CosmosWardenKnight": 1   # 星界審判印
+  EXP_WPN_DarkstarArchon:   # 暗星執政神劍
+    result: "mythic:EXP_WPN_DarkstarArchon"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_DarkstarArchon": 10   # 暗星神核
+      "mythic:EXP_TOKEN_DarkstarArchon": 2   # 暗星執政官璽
+  EXP_WPN_NebulaReaperLord:   # 星雲滅界巨鐮
+    result: "mythic:EXP_WPN_NebulaReaperLord"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_NebulaReaperLord": 10   # 星雲神魂鋼
+      "mythic:EXP_TOKEN_NebulaReaperLord": 2   # 星雲死神冥璽
+  EXP_WPN_VoidCosmosGodCthulhu:   # 克蘇魯・星界終焉神劍
+    result: "mythic:EXP_WPN_VoidCosmosGodCthulhu"
+    category: exp_void_cosmos
+    cost:
+      "mythic:EXP_MAT_VoidCosmosGodCthulhu": 15   # 虛空神源神鋼
+      "mythic:EXP_TOKEN_VoidCosmosGodCthulhu": 3   # 星界虛空神天璽
   wolf_fang_necklace:
     result: "accessory:wolf_fang_necklace"
+    category: other
     cost:
       "vanilla:BONE": 32
       "vanilla:LEATHER": 8
@@ -24,6 +947,7 @@ recipes:
     confirm: true
   adventurer_sword:
     result: "gear:adventurer_sword"
+    category: other
     cost:
       "vanilla:IRON_INGOT": 12
       "vanilla:STRING": 8

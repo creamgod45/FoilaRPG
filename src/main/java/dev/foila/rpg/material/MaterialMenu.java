@@ -117,8 +117,12 @@ public final class MaterialMenu {
                 keys.add(e.getKey());
             }
         }
+        List<String> itemOrder = new ArrayList<>(registry().settings().items().keySet());
         keys.sort(Comparator.comparingInt((String k) -> {
             int i = catOrder.indexOf(registry().categoryOf(k));
+            return i < 0 ? Integer.MAX_VALUE : i;
+        }).thenComparingInt(k -> {
+            int i = itemOrder.indexOf(k);
             return i < 0 ? Integer.MAX_VALUE : i;
         }).thenComparing(Comparator.naturalOrder()));
         long kinds = stock.values().stream().filter(v -> v > 0).count();
@@ -249,23 +253,53 @@ public final class MaterialMenu {
             return;
         }
         if (check(p)) {
-            withStock(p, () -> editors.open(p, exchange(p, 0)));
+            boolean cats = !service.exchange().categories().isEmpty();
+            withStock(p, () -> editors.open(p, cats ? exchangeCategories(p, 0) : exchange(p, "", 0)));
         }
     }
 
-    private Menu exchange(Player p, int page) {
-        Map<String, Long> stock = service.cached(p).orElse(Map.of());
-        List<ExchangeSettings.Recipe> list = service.exchange().recipes().stream()
+    private List<ExchangeSettings.Recipe> visible(Player p, String category) {
+        return service.exchange().in(category).stream()
                 .filter(r -> r.permission().isBlank() || p.hasPermission(r.permission())).toList();
-        Menu.Builder b = Menu.builder("素材兌換", 6).parent(parent.apply(p));
-        b.paged(list, page, r -> recipeIcon(p, r, stock), (r, c) -> exchangeClick(c, r, page),
-                pg -> exchange(p, pg));
+    }
+
+    /** 兌換分類：每個分類一格，顯示有幾項、現在素材夠換幾項。 */
+    private Menu exchangeCategories(Player p, int page) {
+        Map<String, Long> stock = service.cached(p).orElse(Map.of());
+        List<ExchangeSettings.Category> cats = service.exchange().categories().values().stream()
+                .filter(c -> !visible(p, c.id()).isEmpty()).toList();
+        Menu.Builder b = Menu.builder("素材兌換・選分類", 6).parent(parent.apply(p));
+        b.paged(cats, page, c -> {
+            List<ExchangeSettings.Recipe> rs = visible(p, c.id());
+            long ready = rs.stream().filter(r -> r.affordable(stock, 1) > 0).count();
+            Material m = Optional.ofNullable(Material.matchMaterial(c.icon())).orElse(Material.CHEST);
+            return Icons.of(m, c.name(), ready > 0 ? Theme.OK : Theme.NAME,
+                    List.of(rs.size() + " 項", ready > 0 ? "素材夠換的：" + ready + " 項" : "素材還不夠換", "點一下查看"));
+        }, (c, click) -> editors.open(click.player(), exchange(click.player(), c.id(), 0)),
+                pg -> exchangeCategories(p, pg));
         b.button(47, () -> Icons.of(Material.HOPPER, "全部收納", Theme.NAME,
                         List.of("把背包裡所有倉庫收的素材都存進來")),
-                c -> service.depositAll(c.player(), () -> editors.open(c.player(), exchange(c.player(), page))));
+                c -> service.depositAll(c.player(), () -> editors.open(c.player(), exchangeCategories(c.player(), page))));
         b.button(51, () -> Icons.of(Material.CHEST, "素材倉庫", Theme.NAME, List.of("查看、取出素材")),
                 c -> openStorage(c.player()));
-        b.onInventoryClick((c, slot) -> clickDeposit(c, slot, pl -> exchange(pl, page)));
+        b.onInventoryClick((c, slot) -> clickDeposit(c, slot, pl -> exchangeCategories(pl, page)));
+        return b.build();
+    }
+
+    private Menu exchange(Player p, String category, int page) {
+        Map<String, Long> stock = service.cached(p).orElse(Map.of());
+        List<ExchangeSettings.Recipe> list = visible(p, category);
+        ExchangeSettings.Category cat = service.exchange().categories().get(category);
+        Menu up = cat == null ? parent.apply(p) : exchangeCategories(p, 0);
+        Menu.Builder b = Menu.builder(cat == null ? "素材兌換" : "素材兌換・" + cat.name(), 6).parent(up);
+        b.paged(list, page, r -> recipeIcon(p, r, stock), (r, c) -> exchangeClick(c, r, category, page),
+                pg -> exchange(p, category, pg));
+        b.button(47, () -> Icons.of(Material.HOPPER, "全部收納", Theme.NAME,
+                        List.of("把背包裡所有倉庫收的素材都存進來")),
+                c -> service.depositAll(c.player(), () -> editors.open(c.player(), exchange(c.player(), category, page))));
+        b.button(51, () -> Icons.of(Material.CHEST, "素材倉庫", Theme.NAME, List.of("查看、取出素材")),
+                c -> openStorage(c.player()));
+        b.onInventoryClick((c, slot) -> clickDeposit(c, slot, pl -> exchange(pl, category, page)));
         return b.build();
     }
 
@@ -314,7 +348,7 @@ public final class MaterialMenu {
         return it;
     }
 
-    private void exchangeClick(Click c, ExchangeSettings.Recipe r, int page) {
+    private void exchangeClick(Click c, ExchangeSettings.Recipe r, String category, int page) {
         Player p = c.player();
         Map<String, Long> stock = service.cached(p).orElse(Map.of());
         int times = c.shift() ? r.affordable(stock, r.maxBatch()) : 1;
@@ -322,11 +356,11 @@ public final class MaterialMenu {
             times = 1; // 讓服務回報「素材不夠」
         }
         final int n = times;
-        Runnable go = () -> service.exchange(p, r, n, () -> editors.open(p, exchange(p, page)));
+        Runnable go = () -> service.exchange(p, r, n, () -> editors.open(p, exchange(p, category, page)));
         if (r.confirm()) {
-            String name = r.name().isBlank() ? r.result().key() : r.name();
+            String name = service.resultName(r);
             editors.confirm(p, "兌換 " + name + (n > 1 ? " ×" + n + " 次" : "") + "？", go,
-                    () -> editors.open(p, exchange(p, page)));
+                    () -> editors.open(p, exchange(p, category, page)));
         } else {
             go.run();
         }
