@@ -71,6 +71,7 @@ class NotifyPrefsTest {
         Assertions.assertEquals(Set.of(NotifyType.XP_GAIN), n.off());
         Assertions.assertEquals(3.0, n.maxXpMultiplier());
         Assertions.assertEquals(1, problems.size(), "不認得的種類要報");
+        c.set("notifications.bogus", null);
         c.set("xp-boost.max-multiplier", 0.5);
         problems.clear();
         Assertions.assertEquals(NotifyConfig.DEFAULT_MAX_MULTIPLIER, NotifyConfig.load(c, problems).maxXpMultiplier());
